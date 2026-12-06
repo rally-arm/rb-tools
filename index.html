@@ -146,7 +146,7 @@ button:disabled{opacity:.4;cursor:default}
       <div id="shset" class="shset" hidden>
         <label for="surl">同期URL</label><input id="surl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
         <label for="skey">パスコード</label><input id="skey" type="text" autocomplete="off" placeholder="主催者ではなく ARM から聞いたもの">
-        <label for="sname">あなたの名前（更新者として表示）</label><input id="sname" type="text" autocomplete="name" placeholder="例 クルー 山田">
+        <label for="sname">あなたの名前（更新者として表示）</label><input id="sname" type="text" autocomplete="off" placeholder="例 クルー 山田">
         <div class="btns" style="margin-top:10px"><button class="pri" id="bconn" type="button">つなぐ</button></div>
       </div>
       <div class="btns" style="margin-top:10px"><button class="pri" id="bshare" type="button" hidden>このログを共有する</button></div>
@@ -287,6 +287,16 @@ textarea.me::placeholder{color:#a3aab3;font-weight:400;font-size:14px}
 .lst tr.bl td{height:34px;color:#888}
 .lst .est{color:#1756c8}
 .lst .none{padding:20px;color:#555}
+.wel{padding:28px 32px 36px;max-width:640px}
+.wel h2{margin:0 0 6px;font-size:26px}
+.wel .lead{margin:0 0 18px;color:#444}
+.wel ol{margin:0 0 22px;padding-inline-start:22px;display:grid;gap:10px}
+.wel li b{display:block}
+.wel li span{color:#555;font-size:14px}
+.wel .wb{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.wel .wb button{min-height:44px;padding:0 18px;border:1.5px solid #1756c8;border-radius:6px;background:#fff;color:#1756c8;font:500 16px "Noto Sans JP",sans-serif;cursor:pointer}
+.wel .wb button.pri{background:#1756c8;color:#fff}
+.wel .nt{margin:14px 0 0;font-size:13px;color:#555}
 `;
 { const st = document.createElement('style'); st.textContent = SHEETCSS; document.head.appendChild(st); }
 try { const p = JSON.parse(localStorage.getItem('rcprefs') || 'null'); if (p){ if (p.dec === '.' || p.dec === ',') S.dec = p.dec; if (typeof p.cap === 'boolean') S.cap = p.cap; if (p.dig === 2 || p.dig === 3) S.dig = p.dig; if (typeof p.li === 'boolean') S.li = p.li; } } catch(e){}
@@ -309,9 +319,10 @@ function clock(ms){
 
 function parse(txt){
   const T = [], M = [], P = [];
-  let pp = null;
+  let pp = null, nm = '';
   for (const raw of txt.split(/\r?\n/)){
     const f = raw.trim().split(',');
+    if (f[0] === '#NAME' && f[1]){ nm = f[1].replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); continue; }
     if (f[0] === 'T' && f.length >= 9){
       const p = {t:tms(f[1],f[2]), tot:+f[3]*1000, prt:+f[4]*1000, lat:+f[5], lon:+f[6], hd:+f[7], v:+f[8]};
       if (isFinite(p.t) && isFinite(p.lat) && isFinite(p.lon)){
@@ -325,7 +336,7 @@ function parse(txt){
       for (let i = M.length-1; i >= 0; i--) if (M[i].no === f[1]) { M.splice(i,1); break; }
     }
   }
-  return {T, M, P};
+  return {T, M, P, nm};
 }
 
 function geo(){
@@ -611,13 +622,36 @@ function drawSide(D){
     + (g.warn.length ? '<ul>'+g.warn.map(w => '<li class="'+w[0]+'">'+esc(w[1])+'</li>').join('')+'</ul>' : '')+'</div>').join('');
 }
 
+function welcomeHTML(){
+  return '<div class="lst"><div class="wel"><h2>はじめに</h2><p class="lead">レッキで取った TT Raid のログを開いて、RSごとにセルフPC候補と注意点を整理します。</p><ol>'
+    + '<li><b>共有につなぐ</b><span>右の「共有（遠隔チェック）」欄。ARMから届いたリンクで開いた場合は自動でつながります。名前の欄に自分の呼び名を入れてください。</span></li>'
+    + '<li><b>ログを開く</b><span>SDカードの RMCH フォルダにあるログを開きます。共有済みのログは、右の一覧の「開く」からも開けます。</span></li>'
+    + '<li><b>種別とメモを付ける</b><span>RSスタート／STOP、セルフPC候補、注意を選び、メモを書きます。共有中は自動で送られます。</span></li></ol>'
+    + '<div class="wb"><button type="button" class="pri" data-act="open">ログを開く</button><button type="button" data-act="sample">サンプルを見る</button></div>'
+    + '<p class="nt">次からは、最後に開いたログが自動で表示されます。</p></div></div>';
+}
+function idbOpen(){
+  return new Promise((res, rej) => {
+    try { const r = indexedDB.open('armrecce', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }
+    catch(e){ rej(e); }
+  });
+}
+async function idbSet(k, v){
+  try { const db = await idbOpen(); await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch(e){}
+}
+async function idbGet(k){
+  try { const db = await idbOpen(); return await new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); } catch(e){ return null; }
+}
+
 function draw(){
   $('indv').textContent = S.inD + ' m';
   $('outdv').textContent = S.outD + ' m';
   const D = rows();
-  $('book').innerHTML = S.view === 'list' ? listHTML(D) : sheet(D);
+  $('book').innerHTML = S.empty ? welcomeHTML() : S.view === 'list' ? listHTML(D) : sheet(D);
+  $('bjson').disabled = !!(S.empty || S.sample);
   const used = D.R.filter(r => !r.off).length;
   const f = $('facts');
+  if (S.empty){ f.innerHTML = '<span>ログはまだ開いていません</span>'; drawSide(D); $('note').textContent = ''; return; }
   f.innerHTML = '<span>ファイル<b></b></span><span>コマ<b class="num">'+used+'</b></span><span>RS<b class="num">'+D.RS.length+'</b></span><span>全長<b class="num">'+km(S.total)+' km</b></span><span>開始<b class="num">'+(S.T.length?clock(S.T[0].t):'—')+'</b></span>';
   f.querySelector('b').textContent = S.name;
   drawSide(D);
@@ -627,7 +661,8 @@ function draw(){
 
 function load(txt, name, sample){
   const d = parse(txt);
-  S.T = d.T; S.base = d.M; S.name = name; S.sample = !!sample; S.raw = txt;
+  S.T = d.T; S.base = d.M; S.name = d.nm || name; S.sample = !!sample; S.raw = txt; S.empty = false;
+  if (!sample) idbSet('last', {name, raw:txt});
   detach();
   if (S.T.length){ const p = S.T[0]; S.base.unshift({no:'000', t:p.t, tot:0, prt:0, lat:p.lat, lon:p.lon, hd:p.hd, v:0, fix:'1', start:true}); }
   let k = 0;
@@ -636,7 +671,7 @@ function load(txt, name, sample){
     if (near.length){ near[0].defKind = 'rss'; continue; }
     S.base.push({no:'P' + pad(++k, 2), t:p.t, tot:p.tot, prt:0, lat:p.lat, lon:p.lon, hd:p.hd, v:p.v, fix:'1', preset:true, defKind:'rss'});
   }
-  S.key = 'rcrecce:' + name + ':' + (d.T[0] ? d.T[0].t : 0);
+  S.key = 'rcrecce:' + S.name + ':' + (d.T[0] ? d.T[0].t : 0);
   for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname']) S[x] = {};
   S.add = []; S.open = null; H.u = []; H.r = []; updUR();
   let got = false;
@@ -869,6 +904,8 @@ $('rsinfo').addEventListener('click', e => {
 });
 let adrag = null, noClickUntil = 0;
 $('book').addEventListener('click', e => {
+  const act = e.target.closest('[data-act]');
+  if (act){ if (act.dataset.act === 'open') $('f').click(); else load(SAMPLE, 'サンプル', true); return; }
   const go = e.target.closest('[data-go]');
   if (go){ goMark(go.dataset.go); return; }
   const sb = e.target.closest('[data-sym]');
@@ -1070,8 +1107,8 @@ function shStatus(){
   if (SH.err){ el.className = 'shs w'; el.textContent = SH.err; return; }
   if (!SH.on){ el.textContent = SH.busy ? '接続しています…' : '同期URLとパスコードを入れて「つなぐ」を押してください。'; return; }
   if (SH.id){ el.textContent = '共有中：' + S.name + (SH.timer || SH.writing ? '（送信中…）' : SH.at ? '（最終更新 ' + when(SH.at) + (SH.by ? '・' + SH.by : '') + '）' : ''); return; }
-　if (!SH.who){ el.textContent = 'つながっています。下の「あなたの名前」を入れて「つなぐ」を押してください（更新者として表示されます）。'; return; }
-  el.textContent = S.sample ? 'つながっています。ログを開くと共有できます。共有済みのログは下の一覧から開けます。' : 'つながっています。このログはまだ共有していません。';
+  if (!SH.who){ el.textContent = 'つながっています。下の「あなたの名前」を入れて「つなぐ」を押してください（更新者として表示されます）。'; return; }
+  el.textContent = (S.sample || S.empty) ? 'つながっています。ログを開くと共有できます。共有済みのログは下の一覧から開けます。' : 'つながっています。このログはまだ共有していません。';
 }
 function applyState(v){
   SH.applying = true;
@@ -1135,7 +1172,7 @@ function attach(id, meta){
   shStatus(); renderList();
 }
 async function linkIfShared(){
-  if (!SH.on || S.sample){ shStatus(); return; }
+  if (!SH.on || S.sample || S.empty){ shStatus(); return; }
   const id = logId();
   try {
     const j = await api({action:'get', id, full:'1'});
@@ -1191,12 +1228,19 @@ async function connect(){
     SH.on = true; SH.showSet = false; keepSync();
     clearInterval(SH.lpoll); SH.lpoll = setInterval(() => { if (!document.hidden) loadList(); }, 60000);
     renderList();
-    if (!S.sample) await linkIfShared();
+    if (!S.sample && !S.empty) await linkIfShared();
   } catch(e){ SH.on = false; failNet(e, '接続'); }
   SH.busy = false; shStatus();
 }
 
-load(SAMPLE, 'サンプル', true);
+S.empty = true;
+draw();
+idbGet('last').then(v => {
+  if (!v || typeof v.raw !== 'string' || !S.empty) return;
+  load(v.raw, String(v.name || 'log'));
+  $('msg').textContent = '前回開いたログ（' + S.name + '）を表示しています。';
+  if (SH.on) linkIfShared();
+});
 $('surl').value = SH.url; $('skey').value = SH.key; $('sname').value = SH.who;
 $('bconn').addEventListener('click', () => {
   SH.url = $('surl').value.trim(); SH.key = $('skey').value.trim(); SH.who = $('sname').value.trim();
