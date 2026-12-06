@@ -1064,12 +1064,13 @@ async function api(params, body){
 function shStatus(){
   const el = $('shs');
   el.className = 'shs';
-  $('shset').hidden = SH.on && !SH.showSet;
+  $('shset').hidden = SH.on && !SH.showSet && !!SH.who;
   $('brefresh').hidden = !SH.on;
   $('bshare').hidden = !(SH.on && !SH.id && !S.sample && S.raw);
   if (SH.err){ el.className = 'shs w'; el.textContent = SH.err; return; }
   if (!SH.on){ el.textContent = SH.busy ? '接続しています…' : '同期URLとパスコードを入れて「つなぐ」を押してください。'; return; }
   if (SH.id){ el.textContent = '共有中：' + S.name + (SH.timer || SH.writing ? '（送信中…）' : SH.at ? '（最終更新 ' + when(SH.at) + (SH.by ? '・' + SH.by : '') + '）' : ''); return; }
+　if (!SH.who){ el.textContent = 'つながっています。下の「あなたの名前」を入れて「つなぐ」を押してください（更新者として表示されます）。'; return; }
   el.textContent = S.sample ? 'つながっています。ログを開くと共有できます。共有済みのログは下の一覧から開けます。' : 'つながっています。このログはまだ共有していません。';
 }
 function applyState(v){
