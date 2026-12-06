@@ -1,0 +1,1221 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARM Recce Editor（モンテ用）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a co-driver's recce notebook, dense and exact
+   IDEA the recce sheet: one row per marked point, RS banners, distances big
+   PICTURE the sheet itself, tulips from the log, landmarks flagged blue, cautions red
+   COLOUR paper white, sheet black, ARM blue for landmarks and controls, red for cautions
+   TYPE Barlow Condensed for distances, Noto Sans JP for text
+   LAYOUT controls strip on top, sheet column + sticky side panel; one column on phones */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f3,#0f1114);--paper:light-dark(#fff,#181b20);--ink:light-dark(#111,#eef0f2);--mute:light-dark(#5d6470,#9aa2ad);--rule:light-dark(#111,#d9dde2);--hair:light-dark(#d4d8de,#323842);--blue:light-dark(#1756c8,#6fa2ff);--red:light-dark(#d7261e,#ff6a5f);--amb:light-dark(#a35a00,#ffb25c);--trk:light-dark(#b9c0c9,#4d5561)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--blue);background:transparent;color:var(--blue);border-radius:6px;font-weight:500;cursor:pointer}
+button.pri{background:var(--blue);color:#fff}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,label.file:focus-within{outline:3px solid color-mix(in srgb,var(--blue) 45%,transparent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--paper);border-bottom:3px solid var(--rule);padding:18px max(4vw,16px) 16px}
+.top .in{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px 28px;align-items:end;justify-content:space-between}
+h1{margin:0;font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;font-weight:700}
+.tmp{font-size:.45em;font-weight:500;color:var(--mute);letter-spacing:0}
+.sub{margin:4px 0 0;color:var(--mute);font-size:14px;max-width:60ch}
+.load{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+label.file{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:6px;background:var(--blue);color:#fff;font-weight:500;cursor:pointer}
+label.file input{position:absolute;opacity:0;width:1px;height:1px}
+.drop{font-size:13px;color:var(--mute)}
+.facts{max-width:1240px;margin:14px auto 0;display:flex;flex-wrap:wrap;gap:6px 28px;font-size:14px;color:var(--mute)}
+.facts b{color:var(--ink);font-weight:700;font-size:22px;margin-inline-start:6px}
+.tabs{max-width:1240px;margin:12px auto 0;display:flex;flex-wrap:wrap;gap:8px}
+.tabs button[aria-pressed=true]{background:var(--blue);color:#fff}
+.note{max-width:1240px;margin:10px auto 0;font-size:13px;color:var(--red)}
+.err{color:var(--red);font-weight:500}
+</style>
+<header class="top">
+  <div class="in">
+    <div>
+      <h1>ARM Recce Editor <span class="tmp">モンテ・レッキ用</span></h1>
+      <p class="sub">TT Raid（RB）のログから、RSごとのセルフPC候補と注意点をまとめ、本番で Monte Special に打ち込むセルフPCの入力シートを作ります</p>
+    </div>
+    <div class="load">
+      <label class="file" for="f">ログを開く<input id="f" type="file" accept=".txt,.TXT,.csv,.json,text/plain,application/json"></label>
+      <button id="bmap" type="button" aria-expanded="false">地図で表示</button>
+      <span class="drop">ログはこのページにドロップしても開けます</span>
+    </div>
+  </div>
+  <div class="facts" id="facts"></div>
+  <div class="tabs" role="group" aria-label="表示"><button type="button" id="vbook" aria-pressed="true">コマ図（レッキノート）</button><button type="button" id="vlist" aria-pressed="false">一覧と入力シート</button></div>
+  <p class="note" id="note"></p>
+</header>
+
+<style>
+.wrap{max-width:1240px;margin:0 auto;padding:22px max(4vw,16px) 48px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px;align-items:start}
+.sheetwrap{overflow-x:auto;border:3px solid var(--rule);background:#fff;color-scheme:light}
+.col{display:grid;gap:18px}
+.mapbox{background:var(--paper);border:3px solid var(--rule)}
+.mapbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-bottom:1.5px solid var(--rule)}
+.mapbar button{min-height:40px;padding:0 12px}
+.mapbar .zm{width:44px;padding:0;font-size:20px}
+.mapbar span{font-size:13px;color:var(--mute);flex:1 1 220px}
+.mapfig{position:relative;height:min(62vh,520px);touch-action:none;cursor:grab;background:light-dark(#f6f7f9,#121418)}
+.mapfig svg{position:absolute;inset:0;width:100%;height:100%}
+.mapfig text{font:700 14px "Barlow Condensed","Arial Narrow",sans-serif;paint-order:stroke;stroke:var(--paper);stroke-width:4px}
+.mk{cursor:pointer}
+.side{position:sticky;top:16px;display:grid;gap:18px}
+.panel{background:var(--paper);border:1px solid var(--hair);border-radius:8px;padding:16px}
+.panel h2{font-size:16px;margin:0 0 10px}
+.panel label{display:block;font-size:14px;margin-top:10px}
+.panel .v{float:inline-end;font-weight:700}
+input[type=range]{width:100%;accent-color:var(--blue);height:32px}
+.chk{display:flex!important;gap:8px;align-items:center}
+.chk input{width:18px;height:18px;accent-color:var(--blue)}
+.btns{display:grid;gap:8px}
+.hint{font-size:13px;color:var(--mute);margin:10px 0 0}
+.key{display:grid;grid-template-columns:44px 1fr;gap:6px 10px;align-items:center;font-size:13px;color:var(--mute)}
+.key svg{width:44px;height:16px}
+.rgrp{display:flex!important;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:14px;margin-top:10px}
+.rgrp label{margin:0}
+.ur{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.addk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:14px}
+.addk label{margin:0!important}
+.addk input{width:110px;min-height:44px;border:1px solid var(--hair);border-radius:6px;padding:0 8px;background:transparent;font-size:16px}
+.mapbar button[aria-pressed=true]{background:var(--blue);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+.rsl{display:grid;gap:10px}
+.rsi{border-top:1px solid var(--hair);padding-top:10px;font-size:14px}
+.rsi:first-child{border-top:0;padding-top:0}
+.rsi .t{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.rsi .t b{font-size:16px}
+.rsi .t button{min-height:32px;padding:0 10px;font-size:13px}
+.rsi .f{color:var(--mute);font-size:13px}
+.rsi .f b{color:var(--ink)}
+.rsi ul{margin:4px 0 0;padding-inline-start:18px;font-size:13px}
+.rsi .w{color:var(--red)}.rsi .a{color:var(--amb)}
+.ok{color:var(--blue)}
+.shs{font-size:14px;margin:0}
+.shs.w{color:var(--red)}
+.shl{display:grid;gap:8px;margin-top:12px}
+.shi{display:flex;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--hair);padding-top:8px;font-size:13px}
+.shi b{display:block;font-size:14px;overflow-wrap:anywhere}
+.shi span{color:var(--mute)}
+.shi button{min-height:36px;padding:0 12px;font-size:13px;flex:none}
+.shi.cur{box-shadow:inset 4px 0 0 var(--blue);padding-inline-start:10px}
+.panel h3{font-size:14px;margin:16px 0 4px}
+.shset input{width:100%;min-height:44px;border:1px solid var(--hair);border-radius:6px;padding:0 10px;background:transparent;font-size:16px;margin-top:4px}
+.shbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.shbar button{min-height:36px;padding:0 12px;font-size:13px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.side{position:static;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}}
+@media(max-width:600px){.mapfig{height:56vh}}
+</style>
+<main class="wrap">
+  <div class="col">
+    <section class="mapbox" id="mapbox" hidden aria-label="軌跡とコマの地図">
+      <div class="mapbar">
+        <button class="zm" id="zin" type="button" aria-label="拡大">＋</button>
+        <button class="zm" id="zout" type="button" aria-label="縮小">－</button>
+        <button id="zfit" type="button">全体</button>
+        <button id="badd" type="button" aria-pressed="false">クリックでコマ追加</button>
+        <span>北が上。青＝セルフPC候補、赤＝注意、黒の四角＝RSスタート／STOP。背景の地図は出せないので、各コマの「Googleマップ」「地理院地図」で確認してください。</span>
+      </div>
+      <div class="mapfig" id="mapfig"><svg id="map" role="img" aria-label="走行軌跡とマーク地点"></svg></div>
+    </section>
+    <section class="sheetwrap" aria-label="レッキノート"><div id="book"></div></section>
+  </div>
+  <aside class="side">
+    <div class="panel">
+      <h2>RSの一覧と本番の換算</h2>
+      <div class="rsl" id="rsinfo"></div>
+      <p class="hint">本番でロードブックを受け取ったら、セルフPC候補のうちロードブックに載っている地点の「主催者」欄に距離を入れます。入れたものが「セルフPC」になり、入力シートに載ります。≈ は係数（主催者÷自分）で換算した目安の距離で、ロードブックの中から地点を探すのに使います（入力シートには載りません）。</p>
+    </div>
+    <div class="panel">
+      <h2>共有（遠隔チェック）</h2>
+      <p class="shs" id="shs" role="status"></p>
+      <div id="shset" class="shset" hidden>
+        <label for="surl">同期URL</label><input id="surl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+        <label for="skey">パスコード</label><input id="skey" type="text" autocomplete="off" placeholder="主催者ではなく ARM から聞いたもの">
+        <label for="sname">あなたの名前（更新者として表示）</label><input id="sname" type="text" autocomplete="name" placeholder="例 クルー 山田">
+        <div class="btns" style="margin-top:10px"><button class="pri" id="bconn" type="button">つなぐ</button></div>
+      </div>
+      <div class="btns" style="margin-top:10px"><button class="pri" id="bshare" type="button" hidden>このログを共有する</button></div>
+      <div class="shl" id="shl"></div>
+      <div class="shbar"><button id="brefresh" type="button" hidden>一覧を更新</button><button id="bsset" type="button">接続の設定</button></div>
+      <p class="hint">共有したログは、つないだ全員が同じ内容を見られます。種別やメモを直すと自動で送られ、ほかの人の画面にも20秒ほどで反映されます。</p>
+      <h3>つながらないときは</h3>
+      <div class="btns"><button id="bjson" type="button">共有ファイルを保存（.json）</button></div>
+      <p class="hint">ログと編集内容を1つのファイルにまとめます。LINEやメールで送れば、受け取った側は「ログを開く」でそのまま開けます。</p>
+    </div>
+    <div class="panel">
+      <h2>編集</h2>
+      <div class="rgrp" role="radiogroup" aria-label="コマ図をクリックしたとき"><span>コマ図のクリック</span>
+        <label class="chk"><input type="radio" name="mode" value="br" checked>枝道</label>
+        <label class="chk"><input type="radio" name="mode" value="dot">黒丸（目標物の位置）</label></div>
+      <div class="ur"><button id="bundo" type="button" disabled>元に戻す</button><button id="bredo" type="button" disabled>やり直す</button></div>
+      <div class="addk"><label for="addkm">TOTAL</label><input id="addkm" type="number" step="0.001" min="0" inputmode="decimal" placeholder="1.250"><span>kmに</span><button id="baddk" type="button">コマを追加</button></div>
+      <p class="hint">各コマの「種別」で、セルフPC候補・注意・RSスタート・STOPを選びます。PARTを0にした地点は自動で「RSスタート」になります（違えば種別を変えてください）。RSはRSスタートからSTOPまでで、その間は灰色の地と太い帯になります。Ctrl+Z（Macは⌘Z）で戻り、Ctrl+Yでやり直します。矢印は先端をつまんで角度を変えられます。</p>
+    </div>
+    <div class="panel">
+      <h2>コマ図の形</h2>
+      <label for="ind">進入の判定距離 <span class="v num" id="indv"></span></label>
+      <input id="ind" type="range" min="15" max="120" step="5" value="40">
+      <label for="outd">退出の判定距離 <span class="v num" id="outdv"></span></label>
+      <input id="outd" type="range" min="20" max="150" step="5" value="60">
+      <label class="chk" for="trk"><input id="trk" type="checkbox" checked>実際の走行軌跡を重ねる</label>
+      <div class="key" style="margin-top:12px">
+        <svg viewBox="0 0 44 16"><circle cx="8" cy="8" r="5" fill="currentColor"/><line x1="8" y1="8" x2="40" y2="8" stroke="currentColor" stroke-width="3"/></svg><span>進入（下から入る）</span>
+        <svg viewBox="0 0 44 16"><line x1="2" y1="8" x2="32" y2="8" stroke="currentColor" stroke-width="3"/><path d="M42 8 30 2v12z" fill="currentColor"/></svg><span>退出</span>
+        <svg viewBox="0 0 44 16"><path d="M2 12C14 12 20 4 42 4" fill="none" stroke="var(--trk)" stroke-width="3"/></svg><span>実際の走行軌跡</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>体裁</h2>
+      <div class="rgrp" role="radiogroup" aria-label="小数点"><span>小数点</span>
+        <label class="chk"><input type="radio" name="dec" value=".">0.734</label>
+        <label class="chk"><input type="radio" name="dec" value=",">0,734</label></div>
+      <div class="rgrp" role="radiogroup" aria-label="距離の単位"><span>距離の単位</span>
+        <label class="chk"><input type="radio" name="dig" value="3">1m</label>
+        <label class="chk"><input type="radio" name="dig" value="2">10m</label></div>
+      <label class="chk" for="capon"><input id="capon" type="checkbox">情報欄にCAPを載せる</label>
+      <label class="chk" for="prev"><input id="prev" type="checkbox">仕上がりを見る（編集欄を隠す）</label>
+    </div>
+    <div class="panel">
+      <h2>書き出し</h2>
+      <div class="btns">
+        <button class="pri" id="bcopy" type="button">表をコピー（CSV）</button>
+        <button id="bprint" type="button" hidden>レッキノート（コマ図）を保存</button>
+        <button id="blist" type="button" hidden>一覧と入力シートを保存</button>
+        <button id="bcsv" type="button" hidden>CSVを保存</button>
+        <button id="bkml" type="button" hidden>地図用KMLを保存</button>
+      </div>
+      <label class="chk" for="lion" style="font-size:14px;margin-top:10px"><input id="lion" type="checkbox">リエゾン区間のコマも印刷する</label>
+      <p class="hint" id="msg">印刷用ページはブラウザで開いて印刷できます（A4・6コマ/ページ、RSごとに改ページ）。</p>
+    </div>
+  </aside>
+</main>
+
+<script>
+{
+const SAMPLE = "#ARM TT Raid RB v1.0.1\nS,2026-12-01,00:00:00.00\nT,2026-12-01,00:00:00.00,0.000,0.000,35.2000624,135.1000134,10,40\nT,2026-12-01,00:00:02.00,0.022,0.022,35.2002603,135.1000558,10,40\nT,2026-12-01,00:00:04.00,0.044,0.044,35.2004583,135.1000982,10,40\nT,2026-12-01,00:00:06.00,0.067,0.067,35.2006563,135.1001406,10,40\nT,2026-12-01,00:00:08.00,0.089,0.089,35.2008543,135.1001830,10,40\nT,2026-12-01,00:00:10.00,0.111,0.111,35.2010523,135.1002255,10,40\nT,2026-12-01,00:00:12.00,0.133,0.133,35.2012502,135.1002679,9,40\nT,2026-12-01,00:00:14.00,0.156,0.156,35.2014482,135.1003103,10,40\nT,2026-12-01,00:00:16.00,0.178,0.178,35.2016462,135.1003527,10,40\nT,2026-12-01,00:00:18.00,0.200,0.200,35.2018442,135.1003952,10,40\nT,2026-12-01,00:00:20.00,0.222,0.222,35.2020422,135.1004376,10,40\nT,2026-12-01,00:00:22.00,0.244,0.244,35.2022398,135.1004815,18,40\nM,001,2026-12-01,00:00:22.68,0.252,0.252,35.2022941,135.1005289,57,40,1\nT,2026-12-01,00:00:23.00,0.256,0.256,35.2023059,135.1005650,77,40\nT,2026-12-01,00:00:24.00,0.267,0.267,35.2023027,135.1006866,94,40\nT,2026-12-01,00:00:26.00,0.289,0.289,35.2022851,135.1009300,94,40\nT,2026-12-01,00:00:28.00,0.311,0.311,35.2022676,135.1011733,94,40\nT,2026-12-01,00:00:30.00,0.333,0.333,35.2022501,135.1014167,94,40\nT,2026-12-01,00:00:32.00,0.356,0.356,35.2022326,135.1016601,94,40\nT,2026-12-01,00:00:34.00,0.378,0.378,35.2022151,135.1019034,94,40\nT,2026-12-01,00:00:36.00,0.400,0.400,35.2021975,135.1021468,94,40\nT,2026-12-01,00:00:38.00,0.422,0.422,35.2021800,135.1023902,94,40\nT,2026-12-01,00:00:40.00,0.444,0.444,35.2021625,135.1026335,94,40\nT,2026-12-01,00:00:42.00,0.467,0.467,35.2021450,135.1028769,94,40\nT,2026-12-01,00:00:44.00,0.489,0.489,35.2021274,135.1031202,94,40\nT,2026-12-01,00:00:46.00,0.511,0.511,35.2021099,135.1033636,94,40\nT,2026-12-01,00:00:48.00,0.533,0.533,35.2020924,135.1036070,94,40\nT,2026-12-01,00:00:50.00,0.556,0.556,35.2020749,135.1038503,94,40\nT,2026-12-01,00:00:51.00,0.567,0.567,35.2020772,135.1039718,77,40\nM,002,2026-12-01,00:00:51.48,0.572,0.572,35.2020929,135.1040272,64,40,1\nT,2026-12-01,00:00:52.00,0.578,0.578,35.2021200,135.1040813,53,40\nT,2026-12-01,00:00:54.00,0.600,0.600,35.2022490,135.1042686,49,40\nT,2026-12-01,00:00:56.00,0.622,0.622,35.2023782,135.1044558,49,40\nT,2026-12-01,00:00:58.00,0.644,0.644,35.2025074,135.1046429,49,40\nT,2026-12-01,00:01:00.00,0.667,0.667,35.2026367,135.1048301,49,40\nT,2026-12-01,00:01:02.00,0.689,0.689,35.2027659,135.1050172,49,40\nT,2026-12-01,00:01:04.00,0.711,0.711,35.2028951,135.1052043,49,40\nT,2026-12-01,00:01:06.00,0.733,0.733,35.2030243,135.1053915,49,40\nT,2026-12-01,00:01:08.00,0.756,0.756,35.2031535,135.1055786,50,40\nT,2026-12-01,00:01:10.00,0.778,0.778,35.2032828,135.1057658,49,40\nT,2026-12-01,00:01:12.00,0.800,0.800,35.2034120,135.1059529,50,40\nT,2026-12-01,00:01:14.00,0.822,0.822,35.2035412,135.1061401,49,40\nT,2026-12-01,00:01:16.00,0.844,0.844,35.2036803,135.1063127,16,40\nM,003,2026-12-01,00:01:16.68,0.852,0.852,35.2037459,135.1063007,330,40,1\nT,2026-12-01,00:01:17.00,0.856,0.856,35.2037718,135.1062777,321,40\nT,2026-12-01,00:01:18.00,0.867,0.867,35.2038488,135.1061992,319,40\nT,2026-12-01,00:01:20.00,0.889,0.889,35.2040028,135.1060421,319,40\nT,2026-12-01,00:01:22.00,0.911,0.911,35.2041568,135.1058851,319,40\nT,2026-12-01,00:01:24.00,0.933,0.933,35.2043108,135.1057281,319,40\nT,2026-12-01,00:01:26.00,0.956,0.956,35.2044648,135.1055711,319,40\nT,2026-12-01,00:01:28.00,0.978,0.978,35.2046188,135.1054140,320,40\nT,2026-12-01,00:01:30.00,1.000,1.000,35.2047728,135.1052570,320,40\nT,2026-12-01,00:01:32.00,1.022,1.022,35.2049268,135.1051000,319,40\nT,2026-12-01,00:01:34.00,1.044,1.044,35.2050808,135.1049429,319,40\nT,2026-12-01,00:01:36.00,1.067,1.067,35.2052348,135.1047859,319,40\nT,2026-12-01,00:01:37.00,1.078,1.078,35.2053129,135.1047092,325,40\nT,2026-12-01,00:01:38.00,1.089,1.089,35.2054014,135.1046517,338,40\nM,004,2026-12-01,00:01:38.28,1.092,1.092,35.2054278,135.1046401,341,40,1\nT,2026-12-01,00:01:39.00,1.100,1.100,35.2054976,135.1046166,344,40\nT,2026-12-01,00:01:41.00,1.122,1.122,35.2056917,135.1045533,345,40\nT,2026-12-01,00:01:43.00,1.144,1.144,35.2058859,135.1044901,345,40\nT,2026-12-01,00:01:45.00,1.167,1.167,35.2060801,135.1044269,345,40\nT,2026-12-01,00:01:47.00,1.189,1.189,35.2062743,135.1043637,345,40\nT,2026-12-01,00:01:49.00,1.211,1.211,35.2064685,135.1043004,345,40\nT,2026-12-01,00:01:51.00,1.233,1.233,35.2066627,135.1042372,345,40\nT,2026-12-01,00:01:53.00,1.256,1.256,35.2068568,135.1041740,345,40\nT,2026-12-01,00:01:55.00,1.278,1.278,35.2070510,135.1041108,345,40\nT,2026-12-01,00:01:57.00,1.300,1.300,35.2072452,135.1040475,345,40\nT,2026-12-01,00:01:59.00,1.322,1.322,35.2074394,135.1039843,345,40\nT,2026-12-01,00:02:01.00,1.344,1.344,35.2076336,135.1039211,345,40\nT,2026-12-01,00:02:03.00,1.367,1.367,35.2078278,135.1038578,345,40\nT,2026-12-01,00:02:04.00,1.378,1.378,35.2079225,135.1038189,325,40\nT,2026-12-01,00:02:05.00,1.389,1.389,35.2079620,135.1037135,267,40\nM,005,2026-12-01,00:02:05.28,1.392,1.392,35.2079581,135.1036797,260,40,1\nT,2026-12-01,00:02:06.00,1.400,1.400,35.2079456,135.1035931,260,40\nT,2026-12-01,00:02:08.00,1.422,1.422,35.2079106,135.1033525,260,40\nT,2026-12-01,00:02:10.00,1.444,1.444,35.2078757,135.1031119,260,40\nT,2026-12-01,00:02:12.00,1.467,1.467,35.2078408,135.1028713,260,40\nT,2026-12-01,00:02:14.00,1.489,1.489,35.2078059,135.1026307,260,40\nT,2026-12-01,00:02:16.00,1.511,1.511,35.2077710,135.1023902,260,40\nT,2026-12-01,00:02:18.00,1.533,1.533,35.2077361,135.1021496,260,40\nT,2026-12-01,00:02:20.00,1.556,1.556,35.2077012,135.1019090,260,40\nT,2026-12-01,00:02:22.00,1.578,1.578,35.2076663,135.1016684,260,40\n";
+const S = {name:'', T:[], M:[], base:[], inD:40, outD:60, trk:true, ex:{}, memo:{}, wp:{}, br:{}, sym:{}, dot:{}, turn:{}, kind:{}, org:{}, rsn:{}, rsname:{}, mode:'br', open:null, dec:'.', dig:3, add:[], cap:false, prev:false, li:false, view:'book', key:'', sample:true, total:0};
+const KINDS = [['n','通常'],['lm','セルフPC候補'],['ct','注意'],['rss','RSスタート'],['stop','STOP']];
+const KN = Object.fromEntries(KINDS);
+const kname = r => r.k === 'lm' && r.org > 0 ? 'セルフPC' : KN[r.k];
+const SHEETCSS = `table.rb{width:100%;min-width:700px;border-collapse:collapse;table-layout:fixed;background:#fff;color:#111;font-family:Arial,"Helvetica Neue","Noto Sans JP",sans-serif}
+.rb th,.rb td{border:1.5px solid #111;padding:0}
+.bn th{background:#111;color:#fff;text-align:left;padding:7px 10px;font-weight:400}
+.bn.li th{background:#5d6470}
+.bnt{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.bnt .rn{font-size:22px;font-weight:700}
+.bnt .nm{font-size:18px;font-weight:700;flex:1 1 160px}
+.bnf{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:12px;margin-top:3px}
+.bnf b{font-size:14px}
+.bnw{font-size:12px;color:#ffd0cc;margin-top:3px}
+.bi{border:0;border-bottom:1px dashed #8b939c;background:transparent;color:#fff;font:inherit;padding:0;min-height:0;border-radius:0}
+.bi.rn{width:80px}.bi.nm{width:100%}
+.bi::placeholder{color:#9aa1aa;font-weight:400}
+.ch th{font-size:10px;font-weight:700;padding:3px 2px;text-align:center}
+.k td{height:150px}
+.dt,.dr,.dp,.og{text-align:center;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dr{font-size:19px}
+.dt{font-size:12px;font-weight:400;color:#444}
+.dir{background:#d4d4d4;position:relative}
+.dir svg{display:block;width:100%;height:146px}
+.kn{position:absolute;left:6px;bottom:6px;min-width:28px;padding:0 4px;background:#fff;border:1.5px solid #111;text-align:center;font:700 13px/20px Arial,sans-serif}
+.bar{background:#111}
+.k.li .dir{background:#fff}
+.k.li .bar{background:linear-gradient(#111,#111) center/3px 100% no-repeat #fff}
+.inf{vertical-align:top}
+.ic{display:flex;flex-direction:column;height:150px;padding:6px 8px;gap:2px}
+.tg{display:flex;gap:6px;align-items:center;font-size:11px;font-weight:700}
+.bd{display:inline-block;padding:1px 7px;border-radius:3px;color:#fff;font-size:12px;font-weight:700}
+.bd.lm{background:#1756c8}.bd.ct{background:#d7261e}.bd.rss,.bd.stop{background:#111}
+.capb b{font-size:16px;margin-inline-start:3px}
+.memo{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:19px;line-height:1.25;white-space:pre-wrap;overflow:hidden}
+textarea.me{flex:1;width:100%;min-height:0;border:1px dashed #b5bcc5;border-radius:3px;background:transparent;color:#111;text-align:center;font:700 19px/1.25 Arial,"Noto Sans JP",sans-serif;resize:none;padding:6px}
+textarea.me::placeholder{color:#a3aab3;font-weight:400;font-size:14px}
+.wp{align-self:flex-end;border:1.5px solid #111;padding:2px 7px;font:700 12px/1.35 Arial,sans-serif;white-space:nowrap}
+.k.off td{opacity:.35}
+.k.hit td.dr{box-shadow:inset 6px 0 0 #d7261e}
+.k.klm td.dr{color:#1756c8}
+.og{vertical-align:middle}
+.og .es{font-weight:400;color:#1756c8;font-size:14px}
+.oi{width:86%;min-height:36px;border:1.5px solid #1756c8;border-radius:4px;background:#fff;color:#111;text-align:center;font:700 15px Arial,sans-serif;padding:0 2px}
+.oi::placeholder{color:#9aa1aa;font-weight:400;font-size:12px}
+.tool td{padding:4px 10px;background:#f1f3f6;font-size:13px;color:#4a515b}
+.tool .tl{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center}
+.tool b{color:#111}
+.tool label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;min-height:30px}
+.tool input{width:17px;height:17px;accent-color:#1756c8}
+.tool select{min-height:32px;border:1.5px solid #1756c8;border-radius:4px;background:#fff;color:#111;font-size:14px;padding:0 4px}
+.tool a,.tool button{font-size:13px;color:#1756c8;min-height:0;padding:0;border:0;background:none;text-decoration:underline;font-weight:400;cursor:pointer}
+.empty{padding:24px!important}
+.mid{flex:1;display:flex;gap:6px;min-height:0}
+.icons{flex:none;display:flex;flex-direction:column;flex-wrap:wrap;gap:3px;justify-content:center}
+.icons svg{width:34px;height:34px;display:block}
+.rb.ed .dir svg{cursor:crosshair;touch-action:none}
+.rb.ed .dir .arw{cursor:grab}
+.pal td{background:#fff;padding:8px 10px}
+.pl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.pl button{display:flex;gap:8px;align-items:center;min-height:44px;padding:4px 8px;border:1.5px solid #c9ced5;border-radius:6px;background:#fff;color:#111;font-size:13px;font-weight:400;text-align:left;cursor:pointer}
+.pl button[aria-pressed=true]{border-color:#1756c8;background:#e8f0ff;box-shadow:inset 0 0 0 1px #1756c8}
+.pl svg{width:30px;height:30px;flex:none}
+.lst{background:#fff;color:#111;font-family:Arial,"Noto Sans JP",sans-serif;padding:18px 20px}
+.lst .ls{margin-bottom:28px}
+.lst h3{margin:0;font-size:22px;border-bottom:3px solid #111;padding-bottom:4px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.lst h3 small{font-size:14px;font-weight:400}
+.lst h4{margin:16px 0 4px;font-size:16px}
+.lst .lm{font-size:13px;margin:6px 0 0;color:#333}
+.lst .lw{font-size:13px;margin:4px 0 0;color:#c21d16}
+.lst table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.lst th,.lst td{border:1px solid #111;padding:5px 7px;text-align:left;vertical-align:top}
+.lst th{background:#eceef1;font-size:12px}
+.lst td.n{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lst td.c{text-align:center;white-space:nowrap}
+.lst .seg{font:700 17px/1 "Courier New",monospace;letter-spacing:.06em;white-space:nowrap}
+.lst tr.bl td{height:34px;color:#888}
+.lst .est{color:#1756c8}
+.lst .none{padding:20px;color:#555}
+`;
+{ const st = document.createElement('style'); st.textContent = SHEETCSS; document.head.appendChild(st); }
+try { const p = JSON.parse(localStorage.getItem('rcprefs') || 'null'); if (p){ if (p.dec === '.' || p.dec === ',') S.dec = p.dec; if (typeof p.cap === 'boolean') S.cap = p.cap; if (p.dig === 2 || p.dig === 3) S.dig = p.dig; if (typeof p.li === 'boolean') S.li = p.li; } } catch(e){}
+function keepPrefs(){ try { localStorage.setItem('rcprefs', JSON.stringify({dec:S.dec, cap:S.cap, dig:S.dig, li:S.li})); } catch(e){} }
+const $ = id => document.getElementById(id);
+const V = {k:1, cx:0, cy:0, ok:false, sel:null};
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = (n, w) => String(n).padStart(w, '0');
+const km = m => (m / 1000).toFixed(3);
+const fmt = m => (m / 1000).toFixed(S.dig).replace('.', S.dec);
+
+function tms(d, t){
+  const [Y,Mo,D] = d.split('-').map(Number), [h,mi,s] = t.split(':');
+  return Date.UTC(Y, Mo-1, D, +h, +mi, 0) + parseFloat(s) * 1000;
+}
+function clock(ms){
+  const d = new Date(ms);
+  return pad(d.getHours(),2)+':'+pad(d.getMinutes(),2)+':'+pad(d.getSeconds(),2);
+}
+
+function parse(txt){
+  const T = [], M = [], P = [];
+  let pp = null;
+  for (const raw of txt.split(/\r?\n/)){
+    const f = raw.trim().split(',');
+    if (f[0] === 'T' && f.length >= 9){
+      const p = {t:tms(f[1],f[2]), tot:+f[3]*1000, prt:+f[4]*1000, lat:+f[5], lon:+f[6], hd:+f[7], v:+f[8]};
+      if (isFinite(p.t) && isFinite(p.lat) && isFinite(p.lon)){
+        if (pp !== null && isFinite(p.prt) && p.prt < pp - 20 && p.prt < 40) P.push({t:p.t - (p.prt / Math.max(p.v, 1)) * 3600, tot:p.tot - p.prt, lat:p.lat, lon:p.lon, hd:p.hd, v:p.v});
+        if (isFinite(p.prt)) pp = p.prt;
+        T.push(p);
+      }
+    } else if (f[0] === 'M' && f.length >= 10){
+      M.push({no:f[1], t:tms(f[2],f[3]), tot:+f[4]*1000, prt:+f[5]*1000, lat:f[6]===''?NaN:+f[6], lon:f[7]===''?NaN:+f[7], hd:+f[8], v:+f[9], fix:f[10]});
+    } else if (f[0] === 'X' && f[1]){
+      for (let i = M.length-1; i >= 0; i--) if (M[i].no === f[1]) { M.splice(i,1); break; }
+    }
+  }
+  return {T, M, P};
+}
+
+function geo(){
+  const T = S.T;
+  if (!T.length) return;
+  const la0 = T[0].lat, lo0 = T[0].lon, kx = 111320*Math.cos(la0*Math.PI/180), ky = 110540;
+  S.xy = (la, lo) => [(lo-lo0)*kx, (la-la0)*ky];
+  let s = 0;
+  T.forEach((p, i) => {
+    [p.x, p.y] = S.xy(p.lat, p.lon);
+    if (i){
+      const q = T[i-1], d = Math.hypot(p.x-q.x, p.y-q.y);
+      if (!(p.v < 2 && d < 3)) s += d;
+    }
+    p.s = s;
+  });
+  S.total = T[T.length-1].tot;
+}
+function at(s){
+  const T = S.T;
+  if (s < T[0].s || s > T[T.length-1].s) return null;
+  for (let i = 1; i < T.length; i++){
+    const a = T[i-1], b = T[i];
+    if (s <= b.s){
+      const f = b.s > a.s ? (s-a.s)/(b.s-a.s) : 0;
+      return [a.x+f*(b.x-a.x), a.y+f*(b.y-a.y)];
+    }
+  }
+  return null;
+}
+const brg = (p, q) => (Math.atan2(q[0]-p[0], q[1]-p[1])*180/Math.PI + 360) % 360;
+
+function shape(m){
+  const T = S.T;
+  let ms = 0, o = null;
+  if (T.length > 1){
+    if (m.t <= T[0].t) ms = T[0].s;
+    else if (m.t >= T[T.length-1].t) ms = T[T.length-1].s;
+    else for (let i = 1; i < T.length; i++){
+      if (m.t <= T[i].t){ const a = T[i-1], b = T[i], f = (m.t-a.t)/Math.max(b.t-a.t,1); ms = a.s+f*(b.s-a.s); break; }
+    }
+    o = isFinite(m.lat) ? S.xy(m.lat, m.lon) : at(ms);
+  }
+  let ein = null, eout = null;
+  if (o){
+    const p1 = at(ms - S.inD), p2 = at(ms - 4), q1 = at(ms + 12), q2 = at(ms + S.outD);
+    if (p1 && p2 && Math.hypot(p2[0]-p1[0], p2[1]-p1[1]) > 5) ein = brg(p1, p2);
+    if (q1 && q2 && Math.hypot(q2[0]-q1[0], q2[1]-q1[1]) > 5) eout = brg(q1, q2);
+  }
+  if (m.start && eout !== null) ein = eout;
+  if (ein === null) ein = m.hd;
+  let turn = eout === null ? null : ((eout - ein + 540) % 360) - 180;
+  if (m.start) turn = 0;
+  if (typeof S.turn[m.no] === 'number') turn = S.turn[m.no];
+  let path = '';
+  if (o && S.trk){
+    const R = Math.max(S.inD, S.outD), k = 58 / R, th = ein*Math.PI/180, c = Math.cos(th), sn = Math.sin(th);
+    const pts = S.T.filter(p => p.s >= ms - R*1.3 && p.s <= ms + R*1.3).map(p => {
+      const dx = p.x-o[0], dy = p.y-o[1];
+      return [(dx*c - dy*sn)*k, -(dx*sn + dy*c)*k];
+    });
+    if (pts.length > 1) path = 'M' + pts.map(p => p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L');
+  }
+  return {ein, eout, turn, path};
+}
+
+function word(t){
+  if (t === null) return '退出不明';
+  const a = Math.abs(t), lr = t > 0 ? '右' : '左';
+  if (a < 15) return '直進';
+  if (a < 50) return 'やや' + lr;
+  if (a < 135) return lr + '折';
+  return '鋭角' + lr;
+}
+
+function tulipG(sh, br, dots, li){
+  const L = 56, t = sh.turn === null ? null : sh.turn*Math.PI/180;
+  let g = '';
+  if (sh.path) g += '<path d="'+sh.path+'" fill="none" stroke="'+(li?'#c4c8ce':'#fff')+'" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>';
+  for (const a of (br || [])){
+    const r = a*Math.PI/180;
+    g += '<line x1="0" y1="0" x2="'+(58*Math.sin(r)).toFixed(1)+'" y2="'+(-58*Math.cos(r)).toFixed(1)+'" stroke="#111" stroke-width="6" stroke-linecap="round"/>';
+  }
+  g += '<line x1="0" y1="'+L+'" x2="0" y2="0" stroke="#111" stroke-width="8" stroke-linecap="round"/><circle cx="0" cy="'+L+'" r="9" fill="#111"/>';
+  if (t !== null){
+    const E = 62, ex = E*Math.sin(t), ey = -E*Math.cos(t), hx = 22*Math.sin(t), hy = -22*Math.cos(t), wx = 13*Math.cos(t), wy = 13*Math.sin(t);
+    const bx = ex - hx, by = ey - hy;
+    g += '<line x1="0" y1="0" x2="'+bx.toFixed(1)+'" y2="'+by.toFixed(1)+'" stroke="#111" stroke-width="8" stroke-linecap="round" class="arw"/>';
+    g += '<path d="M'+ex.toFixed(1)+' '+ey.toFixed(1)+'L'+(bx+wx).toFixed(1)+' '+(by+wy).toFixed(1)+'L'+(bx-wx).toFixed(1)+' '+(by-wy).toFixed(1)+'Z" fill="#111" class="arw"/>';
+  }
+  for (const d of (dots || [])) g += '<circle cx="'+d[0]+'" cy="'+d[1]+'" r="7" fill="#111"/>';
+  return g;
+}
+function tulip(sh, br, dots, li){
+  return '<svg viewBox="-120 -74 240 148" role="img" aria-label="コマ図" data-l="'+(li?1:0)+'">'+tulipG(sh, br, dots, li)+'</svg>';
+}
+const SYM = [['pk','km標（ボルヌ）'],['village','町村名標'],['board','看板'],['church','教会'],['bridge','橋'],['sig','信号'],['gas','ガソリンスタンド'],['danger','危険'],['ice','凍結'],['narrow','狭い'],['ss','スタート旗'],['stop','STOP']];
+const SYMN = Object.fromEntries(SYM);
+function symSVG(id){
+  const D = '#231f20', Rd = '#e3201b', W = '#fff';
+  const ring = f => '<circle cx="20" cy="20" r="18" fill="'+f+'" stroke="'+D+'" stroke-width="2.6"/>';
+  const st = 'fill="none" stroke="'+D+'" stroke-linecap="round" stroke-linejoin="round"';
+  const tri = '<path d="M20 5 36 33H4z" fill="#fff" stroke="'+Rd+'" stroke-width="3.2" stroke-linejoin="round"/>';
+  const pump = c => '<rect x="12" y="11" width="11" height="18" rx="1.5" fill="'+c+'"/><rect x="14" y="13" width="7" height="5" fill="#fff"/><rect x="10" y="28.5" width="15" height="2.5" fill="'+c+'"/><path d="M23 15h3l3 3v9a2 2 0 0 1-4 0v-5h-2" fill="none" stroke="'+c+'" stroke-width="1.8" stroke-linejoin="round"/>';
+  const G = {
+    pk: ring(W)+'<path d="M14 31V16a6 6 0 0 1 12 0v15z" fill="#fff" stroke="'+D+'" stroke-width="2"/><path d="M14 18v-2a6 6 0 0 1 12 0v2z" fill="'+Rd+'" stroke="'+D+'" stroke-width="2"/><path d="M17 24h6" '+st+' stroke-width="1.6"/>',
+    village: ring(W)+'<rect x="7" y="13" width="26" height="14" rx="2" fill="#fff" stroke="'+Rd+'" stroke-width="2.6"/><path d="M12 20h16" '+st+' stroke-width="2"/>',
+    board: ring(W)+'<path d="M15 23v8M25 23v8" '+st+' stroke-width="2"/><rect x="9" y="10" width="22" height="13" rx="1.5" fill="#fff" stroke="'+D+'" stroke-width="2"/><path d="M13 15h14M13 19h9" '+st+' stroke-width="1.6"/>',
+    church: ring(W)+'<path d="M12 31V20l8-6 8 6v11z" fill="#fff" stroke="'+D+'" stroke-width="2"/><path d="M20 6v8M17 9h6" '+st+' stroke-width="2"/><path d="M18 31v-5h4v5" '+st+' stroke-width="1.6"/>',
+    bridge: ring(W)+'<path d="M6 16h28" '+st+' stroke-width="2.6"/><path d="M9 29a11 9 0 0 1 22 0" '+st+' stroke-width="2.2"/><path d="M13 16v6M20 16v4M27 16v6" '+st+' stroke-width="1.6"/>',
+    sig: ring(W)+'<rect x="6" y="14" width="28" height="12" rx="3" fill="'+D+'"/><circle cx="12.5" cy="20" r="3.2" fill="#2fb34a"/><circle cx="20" cy="20" r="3.2" fill="#ffd400"/><circle cx="27.5" cy="20" r="3.2" fill="#e3201b"/>',
+    gas: ring(W)+pump(Rd),
+    danger: tri+'<path d="M20 14v9" '+st+' stroke-width="3"/><circle cx="20" cy="28.5" r="1.9" fill="'+D+'"/>',
+    ice: tri+'<path d="M20 15v15M13.5 18.7l13 7.6M13.5 26.3l13-7.6" '+st+' stroke-width="2"/>',
+    narrow: tri+'<path d="M15 31c1-6 3-8 3-15M25 31c-1-6-3-8-3-15" '+st+' stroke-width="2.2"/>',
+    ss: ring(Rd)+'<path d="M13 31V9" '+st+' stroke-width="2"/><path d="M13 10c5-2 9 3 15 1v12c-6 2-10-3-15-1z" fill="'+D+'"/>',
+    stop: ring(Rd)+'<text x="20" y="24.2" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="11" fill="'+D+'">STOP</text>'
+  };
+  return '<svg viewBox="0 0 40 40" role="img" aria-label="'+esc(SYMN[id] || id)+'">'+(G[id] || ring(W))+'</svg>';
+}
+function ddm(v, p, q, w){
+  const h = v < 0 ? q : p; v = Math.abs(v);
+  let d = Math.floor(v), mm = Math.round((v - d) * 60000) / 1000;
+  if (mm >= 60){ d++; mm = 0; }
+  return h + ' ' + pad(d, w) + '°' + mm.toFixed(3).padStart(6, '0') + "'";
+}
+
+const kindOf = m => S.kind[m.no] || m.defKind || 'n';
+const rsLabel = g => (S.rsn[g.no] || '').trim() || ('RS' + g.seq);
+const rsNum = g => { const d = rsLabel(g).match(/\d+/); return d ? +d[0] : g.seq; };
+function rows(){
+  let prev = 0, rs = null, n = 0;
+  const R = [], RS = [];
+  for (const m of S.M){
+    const off = !!S.ex[m.no], k = kindOf(m), sh = shape(m);
+    if (!off && k === 'rss'){ rs = {no:m.no, start:m.tot, seq:RS.length + 1, rows:[], stop:null, len:0}; RS.push(rs); }
+    const r = {m, sh, off, k, part:m.tot - prev, rs, rd:rs ? m.tot - rs.start : null, n:off ? null : ++n};
+    if (!off) prev = m.tot;
+    if (rs) rs.rows.push(r);
+    R.push(r);
+    if (!off && k === 'stop' && rs){ rs.stop = m.no; rs.len = m.tot - rs.start; rs = null; }
+  }
+  for (const g of RS){
+    let a = 0, b = 0, c = 0;
+    for (const r of g.rows){ const o = S.org[r.m.no]; if (!r.off && r.rd > 0 && o > 0){ a += r.rd*o; b += r.rd*r.rd; c++; } }
+    g.k = c ? a/b : null; g.nk = c;
+    if (!g.stop){ const L = g.rows.filter(r => !r.off); g.len = L.length ? L[L.length-1].m.tot - g.start : 0; }
+    for (const r of g.rows){
+      const o = S.org[r.m.no];
+      r.org = o > 0 ? o : (r.rd === 0 ? 0 : null);
+      r.conv = r.org !== null ? r.org : g.k ? r.rd*g.k : null;
+      r.est = r.org === null && r.conv !== null;
+    }
+    g.lm = g.rows.filter(r => !r.off && r.k === 'lm');
+    g.spc = g.lm.filter(r => r.org > 0);
+    const sr = g.stop ? g.rows.find(r => r.m.no === g.stop) : null;
+    g.olen = sr && sr.conv !== null ? sr.conv : null;
+    g.warn = [];
+    if (g.spc.length > 20) g.warn.push(['w', 'セルフPCが' + g.spc.length + '個あり、Monte Special（1RSあたり20PC）に入りきりません']);
+    else if (g.spc.length > 15) g.warn.push(['a', 'セルフPCが' + g.spc.length + '個。オフィシャルPCを入れる余地が ' + (20 - g.spc.length) + ' しかありません']);
+    const L = g.lm.map(r => ({n:r.n, d:r.conv !== null ? r.conv : r.rd})).sort((x, y) => x.d - y.d);
+    for (let i = 1; i < L.length; i++){
+      const d = L[i].d - L[i-1].d;
+      if (d < 200) g.warn.push(['w', 'コマ' + L[i-1].n + ' と コマ' + L[i].n + ' のセルフPC候補が ' + Math.round(d) + ' m しか離れていません（±100mの判定が重なります）']);
+    }
+    if (!g.stop) g.warn.push(['a', 'STOPが未設定です（最後のコマまでをRSとして扱っています）']);
+    if (g.k && Math.abs(g.k - 1) > 0.03) g.warn.push(['w', '係数が3%以上ずれています。主催者距離の入力ミスがないか確認してください']);
+  }
+  return {R, RS};
+}
+
+function badge(r){ const k = r.k; if (k === 'n') return ''; const t = k === 'lm' && r.org > 0 ? 'セルフPC' : KN[k]; return '<span class="bd '+k+'">'+esc(t)+'</span>'; }
+function banner(g, edit){
+  if (!g) return '<tr class="bn li"><th colspan="7"><div class="bnt"><span class="rn">リエゾン</span></div></th></tr>';
+  const nm = S.rsname[g.no] || '';
+  const rn = edit ? '<input class="bi rn" data-rsn="'+esc(g.no)+'" value="'+esc(S.rsn[g.no] || '')+'" placeholder="RS'+g.seq+'" aria-label="RS番号">' : '<span class="rn">'+esc(rsLabel(g))+'</span>';
+  const nn = edit ? '<span class="nm"><input class="bi nm" data-rsname="'+esc(g.no)+'" value="'+esc(nm)+'" placeholder="RS名（例 Col de Turini）" aria-label="RS名"></span>' : '<span class="nm">'+esc(nm)+'</span>';
+  const f = '<span>自分の距離 <b>'+fmt(g.len)+' km</b>'+(g.stop?'':'（STOPなし）')+'</span>'
+    + '<span>主催者 <b>'+(g.olen !== null ? fmt(g.olen)+' km' : '—')+'</b></span>'
+    + '<span>係数 <b>'+(g.k ? g.k.toFixed(4) : '未入力')+'</b>'+(g.k ? '（'+g.nk+'点）' : '')+'</span>'
+    + '<span>セルフPC <b>'+g.spc.length+'</b>（候補 '+g.lm.length+'）</span>';
+  const w = edit && g.warn.length ? '<div class="bnw">'+g.warn.map(x => '⚠ '+esc(x[1])).join('<br>')+'</div>' : '';
+  return '<tr class="bn" id="g'+esc(g.no)+'"><th colspan="7"><div class="bnt">'+rn+nn+'</div><div class="bnf">'+f+'</div>'+w+'</th></tr>';
+}
+const COLS = '<colgroup><col style="width:7%"><col style="width:10%"><col style="width:8%"><col style="width:30%"><col style="width:1.4%"><col><col style="width:12%"></colgroup>';
+const CHEAD = '<tr class="ch"><th>TOTAL</th><th>RS内</th><th>区間</th><th colspan="2">DIRECTION</th><th>INFORMATION</th><th>主催者／換算</th></tr>';
+
+function komaRow(r, edit){
+  const m = r.m, sh = r.sh, inRS = !!r.rs, no = esc(m.no);
+  const wp = isFinite(m.lat) && (m.no in S.wp ? !!S.wp[m.no] : (r.k === 'lm' || r.k === 'rss' || r.k === 'stop'));
+  const cap = sh.eout === null ? '---' : pad(Math.round(sh.eout) % 360, 3);
+  const memo = S.memo[m.no] || '';
+  const sy = (S.sym[m.no] || []).filter(id => id in SYMN);
+  let og = '';
+  if (inRS && !r.off){
+    if (edit && r.k !== 'rss') og = '<input class="oi" data-org="'+no+'" inputmode="decimal" value="'+(S.org[m.no] > 0 ? km(S.org[m.no]) : '')+'" placeholder="主催者" aria-label="コマ'+r.n+'の主催者距離（km）">' + (r.est ? '<div class="es">≈ '+fmt(r.conv)+'</div>' : '');
+    else if (r.k === 'rss') og = fmt(0);
+    else if (r.org !== null) og = fmt(r.org);
+    else if (r.est) og = '<span class="es">≈ '+fmt(r.conv)+'</span>';
+  }
+  let h = '<tr class="k'+(inRS?'':' li')+(r.off?' off':'')+(r.k==='lm'?' klm':'')+(edit && V.sel===m.no?' hit':'')+'" id="r'+no+'">'
+    + '<td class="dt">'+fmt(m.tot)+'</td><td class="dr">'+(inRS?fmt(r.rd):'—')+'</td><td class="dp">'+(r.off?'—':fmt(r.part))+'</td>'
+    + '<td class="dir">'+tulip(sh, S.br[m.no], S.dot[m.no], !inRS)+'<span class="kn">'+(r.off?'—':r.n)+'</span></td><td class="bar"></td>'
+    + '<td class="inf"><div class="ic">'
+    + ((r.k !== 'n' || S.cap) ? '<div class="tg">'+badge(r)+(S.cap ? '<span class="capb">CAP<b>'+cap+'</b></span>' : '')+'</div>' : '')
+    + '<div class="mid">' + (sy.length ? '<div class="icons">'+sy.map(symSVG).join('')+'</div>' : '')
+    + (edit ? '<textarea class="me" data-no="'+no+'" aria-label="コマ'+(r.n||'')+'の情報" placeholder="目印・注意（凍結、狭い、砂利など）">'+esc(memo)+'</textarea>' : '<div class="memo">'+esc(memo)+'</div>') + '</div>'
+    + (wp ? '<div class="wp">'+ddm(m.lat,'N','S',2)+' '+ddm(m.lon,'E','W',3)+'</div>' : '')
+    + '</div></td><td class="og">'+og+'</td></tr>';
+  if (edit){
+    h += '<tr class="tool"><td colspan="7"><div class="tl"><span>'+(m.start?'<b>ログ開始</b>':m.added?'<b>追加コマ</b>':m.preset?'<b>PART 0</b>':'No.<b>'+no+'</b>')+'</span><span>'+clock(m.t)+' ・ '+Math.round(m.v)+' km/h'+(m.fix==='0'?' ・ 測位なし':'')+'</span>'
+      + '<label>種別 <select data-kind="'+no+'">'+KINDS.map(([v, l]) => '<option value="'+v+'"'+(r.k===v?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'
+      + '<span>'+word(sh.turn)+(sh.turn===null?'':' '+Math.abs(Math.round(sh.turn))+'°')+'</span>'
+      + (isFinite(m.lat) ? '<button type="button" data-go="'+no+'">地図で見る</button><a href="https://www.google.com/maps/search/?api=1&amp;query='+m.lat.toFixed(7)+','+m.lon.toFixed(7)+'" target="_blank" rel="noopener">Googleマップ</a><a href="https://maps.gsi.go.jp/#18/'+m.lat.toFixed(7)+'/'+m.lon.toFixed(7)+'/" target="_blank" rel="noopener">地理院地図</a>'
+        + '<label><input type="checkbox" data-wp="'+no+'"'+(wp?' checked':'')+'>座標を載せる</label>' : '')
+      + (typeof S.turn[m.no] === 'number' ? '<button type="button" data-rt="'+no+'">矢印を自動に戻す</button>' : '')
+      + '<button type="button" data-sym="'+no+'" aria-expanded="'+(S.open===m.no)+'">記号を選ぶ'+(sy.length?'（'+sy.length+'）':'')+'</button>'
+      + (m.added ? '<button type="button" data-del="'+no+'">このコマを削除</button>' : '<label><input type="checkbox" data-ex="'+no+'"'+(r.off?' checked':'')+'>このコマを除外</label>') + '</div></td></tr>';
+    if (S.open === m.no){
+      h += '<tr class="pal"><td colspan="7"><div class="pl">' + SYM.map(([id, lb]) => '<button type="button" data-s="'+id+'" data-n="'+no+'" aria-pressed="'+(sy.includes(id)?'true':'false')+'">'+symSVG(id)+'<span>'+esc(lb)+'</span></button>').join('') + '</div></td></tr>';
+    }
+  }
+  return h;
+}
+
+function sheet(D){
+  const edit = !S.prev;
+  let body = '', inli = false;
+  for (const r of D.R){
+    if (r.rs && r.rs.no === r.m.no && !r.off){ body += banner(r.rs, edit); inli = false; }
+    else if (!r.rs && !inli && D.RS.length){ body += banner(null, edit); inli = true; }
+    if (r.off && !edit) continue;
+    body += komaRow(r, edit);
+  }
+  if (!D.R.length) body = '<tr><td colspan="7" class="empty">マーク（M行）が見つかりませんでした。TT Raid RB のログか確認してください。</td></tr>';
+  return '<table class="rb'+(edit?' ed':'')+'">'+COLS+'<thead>'+CHEAD+'</thead><tbody>'+body+'</tbody></table>';
+}
+
+function segments(D){
+  const segs = [];
+  for (const r of D.R){
+    if (r.off) continue;
+    const g = r.rs || null, last = segs[segs.length-1];
+    if (!last || last.g !== g) segs.push({g, rows:[]});
+    segs[segs.length-1].rows.push(r);
+  }
+  return segs.filter(s => s.g || S.li || !D.RS.length);
+}
+
+function listHTML(D){
+  if (!D.RS.length) return '<div class="lst"><p class="none">RSがまだありません。RSのスタート地点のコマで、種別を「RSスタート」にしてください（PARTを0にした地点は自動でRSスタートになります）。</p></div>';
+  const d3 = m => (m / 1000).toFixed(3);
+  let h = '<div class="lst">';
+  for (const g of D.RS){
+    const nm = S.rsname[g.no] || '';
+    const st = g.k ? '換算済み（係数 '+g.k.toFixed(4)+'、'+g.nk+'点）' : '未換算：自分の距離のままです。本番でロードブックを受け取ったら主催者距離を入れてください';
+    h += '<section class="ls"><h3>'+esc(rsLabel(g))+' <small>'+esc(nm)+'</small></h3>'
+      + '<p class="lm">自分の距離 '+d3(g.len)+' km'+(g.olen !== null ? ' ／ 主催者 '+d3(g.olen)+' km' : '')+' ／ '+esc(st)+'</p>'
+      + g.warn.map(w => '<p class="lw">⚠ '+esc(w[1])+'</p>').join('');
+    const notes = g.rows.filter(r => !r.off && (r.k !== 'n' || (S.memo[r.m.no] || '').trim()));
+    h += '<h4>注意点ノート</h4><table><thead><tr><th>コマ</th><th>RS内（自分）</th><th>本番距離</th><th>種別</th><th>メモ・記号</th></tr></thead><tbody>'
+      + (notes.length ? notes.map(r => '<tr><td class="c">'+r.n+'</td><td class="n">'+d3(r.rd)+'</td><td class="n'+(r.est?' est':'')+'">'+(r.conv !== null ? (r.est?'≈ ':'')+d3(r.conv) : '')+'</td><td class="c">'+esc(kname(r))+'</td><td>'+esc(S.memo[r.m.no] || '')+((S.sym[r.m.no]||[]).length ? '　['+esc((S.sym[r.m.no]||[]).map(i => SYMN[i]||i).join('・'))+']' : '')+'</td></tr>').join('') : '<tr><td colspan="5">種別やメモの付いたコマはまだありません</td></tr>')
+      + '</tbody></table>';
+    const L = g.spc.map(r => ({r, d:r.org})).sort((a, b) => a.d - b.d);
+    const un = g.lm.filter(r => !(r.org > 0));
+    const nb = Math.max(0, Math.min(8, 20 - L.length));
+    h += '<h4>Monte Special 入力シート</h4><p class="lm">セルフPC（ロードブックに載っていて、主催者の距離を入れた候補）は上段に距離、中段に「--」で入れます。オフィシャルPCはロードブックとタイムカードから下の空欄に書き写し、一緒に入力してください。本体は保存時に距離順へ並べ替えるので、PC番号は参考です。</p>'
+      + '<table><thead><tr><th>済</th><th>種類</th><th>下段 RS.PC（参考）</th><th>上段 距離（km）</th><th>中段 AVE</th><th>目印</th></tr></thead><tbody>'
+      + L.map((x, i) => '<tr><td class="c">☐</td><td class="c">セルフPC</td><td class="c seg">'+pad(rsNum(g),2)+'.'+pad(i+1,2)+'</td><td class="n seg">'+d3(x.d)+'</td><td class="c seg">--</td><td>'+esc(S.memo[x.r.m.no] || '（コマ'+x.r.n+'）')+'</td></tr>').join('')
+      + Array.from({length:nb}, () => '<tr class="bl"><td class="c">☐</td><td class="c">オフィシャルPC</td><td class="c seg">'+pad(rsNum(g),2)+'.__</td><td></td><td></td><td></td></tr>').join('')
+      + '</tbody></table><p class="lm">セルフPC '+L.length+' 個 ＋ オフィシャルPCの空欄 '+nb+'（1RSあたり最大20PC）</p>'
+      + (un.length ? '<p class="lw">ロードブックで確認できていない候補 '+un.length+' 個（コマ '+un.map(r => r.n).join('・')+'）は、距離が自分のGPS頼みになるため入力シートに載せていません。</p>' : '')
+      + '</section>';
+  }
+  return h + '</div>';
+}
+
+function drawSide(D){
+  const el = $('rsinfo');
+  if (!D.RS.length){ el.innerHTML = '<p class="hint" style="margin:0">RSがまだありません。RSのスタートのコマで種別を「RSスタート」、終わりのコマで「STOP」にしてください。</p>'; return; }
+  el.innerHTML = D.RS.map(g => '<div class="rsi"><div class="t"><b>'+esc(rsLabel(g))+' '+esc(S.rsname[g.no] || '')+'</b><button type="button" data-gors="'+esc(g.no)+'">表示</button></div>'
+    + '<div class="f">自分 <b class="num">'+km(g.len)+' km</b> ・ セルフPC <b class="num">'+g.spc.length+'</b>（候補 '+g.lm.length+'） ・ 係数 '+(g.k ? '<b class="num ok">'+g.k.toFixed(4)+'</b>' : '未入力')+'</div>'
+    + (g.warn.length ? '<ul>'+g.warn.map(w => '<li class="'+w[0]+'">'+esc(w[1])+'</li>').join('')+'</ul>' : '')+'</div>').join('');
+}
+
+function draw(){
+  $('indv').textContent = S.inD + ' m';
+  $('outdv').textContent = S.outD + ' m';
+  const D = rows();
+  $('book').innerHTML = S.view === 'list' ? listHTML(D) : sheet(D);
+  const used = D.R.filter(r => !r.off).length;
+  const f = $('facts');
+  f.innerHTML = '<span>ファイル<b></b></span><span>コマ<b class="num">'+used+'</b></span><span>RS<b class="num">'+D.RS.length+'</b></span><span>全長<b class="num">'+km(S.total)+' km</b></span><span>開始<b class="num">'+(S.T.length?clock(S.T[0].t):'—')+'</b></span>';
+  f.querySelector('b').textContent = S.name;
+  drawSide(D);
+  drawMap(D);
+  $('note').textContent = S.sample ? 'いま表示しているのは作り物のサンプルです。ログを開くと置き換わります。' : '';
+}
+
+function load(txt, name, sample){
+  const d = parse(txt);
+  S.T = d.T; S.base = d.M; S.name = name; S.sample = !!sample; S.raw = txt;
+  detach();
+  if (S.T.length){ const p = S.T[0]; S.base.unshift({no:'000', t:p.t, tot:0, prt:0, lat:p.lat, lon:p.lon, hd:p.hd, v:0, fix:'1', start:true}); }
+  let k = 0;
+  for (const p of d.P){
+    const near = S.base.filter(m => !m.start && Math.abs(m.tot - p.tot) < 15);
+    if (near.length){ near[0].defKind = 'rss'; continue; }
+    S.base.push({no:'P' + pad(++k, 2), t:p.t, tot:p.tot, prt:0, lat:p.lat, lon:p.lon, hd:p.hd, v:p.v, fix:'1', preset:true, defKind:'rss'});
+  }
+  S.key = 'rcrecce:' + name + ':' + (d.T[0] ? d.T[0].t : 0);
+  for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname']) S[x] = {};
+  S.add = []; S.open = null; H.u = []; H.r = []; updUR();
+  let got = false;
+  try { const v = JSON.parse(localStorage.getItem(S.key) || 'null'); if (v){ got = true; for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname']) S[x] = v[x] || {}; S.add = v.add || []; } } catch(e){}
+  if (sample && !got){
+    S.kind = {'000':'rss','001':'lm','003':'ct','004':'lm','005':'stop'};
+    S.memo = {'000':'RSスタート','001':'km標 PK 12','002':'右へ','003':'日陰 凍結注意\n左カーブ奥','004':'教会の角','005':'STOP'};
+    S.sym = {'001':['pk'],'003':['ice'],'004':['church'],'005':['stop']};
+    S.org = {'004':1100};
+    S.rsname = {'000':'サンプル峠'};
+  }
+  geo();
+  rebuild();
+  V.ok = false; V.sel = null;
+  draw();
+}
+function keep(){ try { localStorage.setItem(S.key, JSON.stringify(stateObj())); } catch(e){} if (SH.id && !SH.applying) schedulePush(); }
+const H = {u:[], r:[]};
+const snap = () => JSON.stringify({ex:S.ex, wp:S.wp, br:S.br, sym:S.sym, dot:S.dot, turn:S.turn, add:S.add, kind:S.kind, org:S.org});
+function updUR(){ $('bundo').disabled = !H.u.length; $('bredo').disabled = !H.r.length; }
+function push(){ H.u.push(snap()); if (H.u.length > 200) H.u.shift(); H.r = []; updUR(); }
+function restore(s){ Object.assign(S, JSON.parse(s)); rebuild(); keep(); draw(); updUR(); }
+function mkMark(a){
+  const T = S.T;
+  if (T.length < 2) return null;
+  let i = T.findIndex(p => p.tot >= a.tot);
+  if (i < 0) return null;
+  if (i === 0) i = 1;
+  const p = T[i-1], q = T[i], f = q.tot > p.tot ? Math.min(Math.max((a.tot - p.tot)/(q.tot - p.tot), 0), 1) : 0;
+  const L = (x, y) => x + f*(y - x);
+  return {no:a.no, t:L(p.t, q.t), tot:a.tot, prt:0, lat:L(p.lat, q.lat), lon:L(p.lon, q.lon), hd:q.hd, v:L(p.v, q.v), fix:'1', added:true};
+}
+function rebuild(){
+  S.M = S.base.concat(S.add.map(mkMark).filter(Boolean)).sort((a, b) => a.tot - b.tot || a.t - b.t);
+}
+function addKoma(tot, scroll){
+  if (S.T.length < 2) return;
+  tot = Math.round(Math.min(Math.max(tot, 0), S.T[S.T.length-1].tot));
+  push();
+  let k = 1;
+  while (S.add.some(a => a.no === 'A' + pad(k, 2))) k++;
+  const no = 'A' + pad(k, 2);
+  S.add.push({no, tot});
+  rebuild(); keep(); V.sel = no; setView('book');
+  $('msg').textContent = 'TOTAL ' + km(tot) + ' km にコマを追加しました。';
+  if (scroll){ const row = document.getElementById('r' + no); if (row) row.scrollIntoView({behavior:'smooth', block:'center'}); }
+}
+function mapAdd(e){
+  const s = $('map'), b = s.getBoundingClientRect(), W = s.clientWidth, H2 = s.clientHeight;
+  const px = e.clientX - b.left, py = e.clientY - b.top;
+  const P = (x, y) => [(x - V.cx)*V.k + W/2, -(y - V.cy)*V.k + H2/2];
+  let best = null;
+  for (let i = 1; i < S.T.length; i++){
+    const a = P(S.T[i-1].x, S.T[i-1].y), c = P(S.T[i].x, S.T[i].y);
+    const dx = c[0] - a[0], dy = c[1] - a[1], L2 = dx*dx + dy*dy;
+    const f = L2 ? Math.min(Math.max(((px - a[0])*dx + (py - a[1])*dy)/L2, 0), 1) : 0;
+    const d = Math.hypot(a[0] + f*dx - px, a[1] + f*dy - py);
+    if (!best || d < best.d) best = {d, tot: S.T[i-1].tot + f*(S.T[i].tot - S.T[i-1].tot)};
+  }
+  if (best && best.d < 24) addKoma(best.tot, false);
+  else $('msg').textContent = '軌跡の線の上をクリックしてください。';
+}
+function undo(){ if (!H.u.length) return; H.r.push(snap()); restore(H.u.pop()); }
+function redo(){ if (!H.r.length) return; H.u.push(snap()); restore(H.r.pop()); }
+
+function readFile(file){
+  if (!file) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const txt = String(r.result);
+    if (/^\s*\{/.test(txt)){
+      let o = null;
+      try { o = JSON.parse(txt); } catch(e){}
+      if (!o || o.app !== 'ARM Recce Editor' || typeof o.log !== 'string'){ $('msg').innerHTML = '<span class="err">ARM Recce Editor の共有ファイルではありません。</span>'; return; }
+      load(o.log, String(o.name || file.name));
+      if (o.state) applyState(o.state);
+      $('msg').textContent = '共有ファイル ' + file.name + ' を開きました。';
+    } else {
+      load(txt, file.name);
+      $('msg').textContent = file.name + ' を読み込みました。';
+    }
+    linkIfShared();
+  };
+  r.onerror = () => { $('msg').innerHTML = '<span class="err">ファイルを読めませんでした。</span>'; };
+  r.readAsText(file);
+}
+
+function csv(){
+  const q = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+  const D = rows();
+  const head = 'コマ,No,種別,RS,RS名,TOTAL(km),RS内(km),区間(km),主催者(km),換算(km),曲がり,時刻,速度(km/h),緯度,経度,メモ,記号';
+  return head + '\n' + D.R.filter(r => !r.off).map(r => {
+    const m = r.m;
+    return [r.n, m.no, kname(r), r.rs ? q(rsLabel(r.rs)) : '', r.rs ? q(S.rsname[r.rs.no] || '') : '', km(m.tot), r.rs ? km(r.rd) : '', km(r.part), r.rs && r.org !== null ? km(r.org) : '', r.rs && r.est ? km(r.conv) : '', word(r.sh.turn), clock(m.t), Math.round(m.v), isFinite(m.lat)?m.lat.toFixed(7):'', isFinite(m.lon)?m.lon.toFixed(7):'', q(S.memo[m.no]||''), q((S.sym[m.no]||[]).map(id => SYMN[id]||id).join(' / '))].join(',');
+  }).join('\n') + '\n';
+}
+
+function printable(){
+  const D = rows(), per = 6, segs = segments(D);
+  const css = '@page{size:A4;margin:8mm}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' + SHEETCSS + 'table.rb{min-width:0}.k td{height:36mm}.ic{height:36mm}.dir svg{height:35mm}tr{page-break-inside:avoid}.pg{break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}.pgn{font:10px Arial,sans-serif;text-align:right;margin-top:2mm}';
+  const pages = [];
+  for (const s of segs) for (let i = 0; i < s.rows.length; i += per) pages.push({g:s.g, rows:s.rows.slice(i, i + per)});
+  let b = '';
+  pages.forEach((p, i) => {
+    b += '<div class="pg"><table class="rb">'+COLS+'<thead>'+banner(p.g, false)+CHEAD+'</thead><tbody>'+p.rows.map(r => komaRow(r, false)).join('')+'</tbody></table><div class="pgn">'+esc(S.name)+'　'+(i+1)+' / '+pages.length+'</div></div>';
+  });
+  if (!pages.length) b = '<p>印刷するコマがありません。</p>';
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>レッキノート '+esc(S.name)+'</title><style>'+css+'</style></head><body>'+b+'</body></html>';
+}
+function printList(){
+  const css = '@page{size:A4;margin:10mm}body{margin:0}' + SHEETCSS + '.lst{padding:0}.lst .ls{break-after:page;page-break-after:always}.lst .ls:last-child{break-after:auto;page-break-after:auto}tr{page-break-inside:avoid}';
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>一覧と入力シート '+esc(S.name)+'</title><style>'+css+'</style></head><body>'+listHTML(rows())+'</body></html>';
+}
+
+function kml(){
+  const D = rows(), R = D.R.filter(r => !r.off && isFinite(r.m.lat));
+  const pm = R.map(r => '<Placemark><name>'+esc((r.rs ? rsLabel(r.rs)+' ' : '')+kname(r)+' '+(r.rs ? km(r.rd) : km(r.m.tot)))+'</name><description>'+esc('コマ'+r.n+' / TOTAL '+km(r.m.tot)+' km / '+word(r.sh.turn)+' / '+(S.memo[r.m.no]||''))+'</description><Point><coordinates>'+r.m.lon+','+r.m.lat+',0</coordinates></Point></Placemark>').join('');
+  const ln = '<Placemark><name>走行軌跡</name><Style><LineStyle><color>ff1e26d7</color><width>4</width></LineStyle></Style><LineString><tessellate>1</tessellate><coordinates>'+S.T.map(p => p.lon+','+p.lat+',0').join(' ')+'</coordinates></LineString></Placemark>';
+  return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>'+esc(S.name)+'</name>'+pm+ln+'</Document></kml>';
+}
+
+function fitMap(W, H){
+  const T = S.T;
+  if (!T.length) return;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of T){ x0 = Math.min(x0,p.x); x1 = Math.max(x1,p.x); y0 = Math.min(y0,p.y); y1 = Math.max(y1,p.y); }
+  V.cx = (x0+x1)/2; V.cy = (y0+y1)/2;
+  V.k = Math.min((W-70)/Math.max(x1-x0,50), (H-70)/Math.max(y1-y0,50));
+  V.ok = true;
+}
+const KCOL = {n:'var(--mute)', lm:'var(--blue)', ct:'var(--red)', rss:'var(--ink)', stop:'var(--ink)'};
+function drawMap(D){
+  const box = $('mapbox'), s = $('map');
+  if (box.hidden || !S.T.length) return;
+  const W = s.clientWidth, H = s.clientHeight;
+  if (!W || !H) return;
+  if (!D) D = rows();
+  if (!V.ok) fitMap(W, H);
+  const P = (x, y) => [(x-V.cx)*V.k + W/2, -(y-V.cy)*V.k + H/2];
+  const f = v => v.toFixed(1);
+  const d = 'M' + S.T.map(p => { const q = P(p.x, p.y); return f(q[0])+' '+f(q[1]); }).join('L');
+  let g = '<path d="'+d+'" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".6"/>';
+  for (const r of D.R){
+    const m = r.m;
+    if (!isFinite(m.lat)) continue;
+    const q = P(...S.xy(m.lat, m.lon)), on = V.sel === m.no, rad = on ? 10 : 7;
+    const col = r.off ? 'var(--trk)' : on ? 'var(--red)' : KCOL[r.k];
+    const shp = (r.k === 'rss' || r.k === 'stop') && !r.off ? '<rect x="'+f(q[0]-rad)+'" y="'+f(q[1]-rad)+'" width="'+2*rad+'" height="'+2*rad+'" fill="'+col+'" stroke="var(--paper)" stroke-width="2"/>' : '<circle cx="'+f(q[0])+'" cy="'+f(q[1])+'" r="'+rad+'" fill="'+col+'" stroke="var(--paper)" stroke-width="2"/>';
+    const lb = r.k === 'rss' && r.rs ? rsLabel(r.rs) : r.k === 'stop' ? 'STOP' : (r.n || '');
+    g += '<g class="mk" data-no="'+esc(m.no)+'">'+shp+'<text x="'+f(q[0]+11)+'" y="'+f(q[1]-9)+'" fill="'+col+'">'+esc(lb)+'</text></g>';
+  }
+  const sb = [10,20,50,100,200,500,1000,2000,5000,10000].find(v => v*V.k >= 60) || 10000;
+  g += '<line x1="16" y1="'+(H-16)+'" x2="'+f(16+sb*V.k)+'" y2="'+(H-16)+'" stroke="var(--ink)" stroke-width="3"/><text x="16" y="'+(H-24)+'" fill="var(--ink)">'+(sb>=1000?sb/1000+' km':sb+' m')+'</text>';
+  g += '<path d="M'+(W-24)+' 14l7 18h-14z" fill="var(--ink)"/><text x="'+(W-28)+'" y="50" fill="var(--ink)">N</text>';
+  s.innerHTML = g;
+}
+function zoom(fac, px, py){
+  const s = $('map'), W = s.clientWidth, H = s.clientHeight;
+  if (px === undefined){ px = W/2; py = H/2; }
+  const wx = (px - W/2)/V.k + V.cx, wy = -(py - H/2)/V.k + V.cy;
+  V.k = Math.min(Math.max(V.k*fac, 0.002), 30);
+  V.cx = wx - (px - W/2)/V.k; V.cy = wy + (py - H/2)/V.k;
+  drawMap();
+}
+function showMap(on){
+  $('mapbox').hidden = !on;
+  $('bmap').textContent = on ? '地図を閉じる' : '地図で表示';
+  $('bmap').setAttribute('aria-expanded', on ? 'true' : 'false');
+  drawMap();
+}
+function setView(v){
+  S.view = v;
+  $('vbook').setAttribute('aria-pressed', v === 'book' ? 'true' : 'false');
+  $('vlist').setAttribute('aria-pressed', v === 'list' ? 'true' : 'false');
+  draw();
+}
+function goMark(no){
+  const m = S.M.find(x => x.no === no);
+  if (!m || !isFinite(m.lat)) return;
+  V.sel = no;
+  showMap(true);
+  const s = $('map');
+  if (!V.ok) fitMap(s.clientWidth, s.clientHeight);
+  [V.cx, V.cy] = S.xy(m.lat, m.lon);
+  V.k = Math.max(V.k, 0.8);
+  draw();
+  $('mapbox').scrollIntoView({behavior:'smooth', block:'start'});
+}
+let drag = null;
+$('map').addEventListener('pointerdown', e => {
+  const mk = e.target.closest('.mk');
+  if (mk){
+    V.sel = mk.dataset.no;
+    if (S.view !== 'book') setView('book'); else draw();
+    const row = document.getElementById('r' + mk.dataset.no);
+    if (row) row.scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
+  drag = {x:e.clientX, y:e.clientY, cx:V.cx, cy:V.cy};
+  $('map').setPointerCapture(e.pointerId);
+});
+$('map').addEventListener('pointermove', e => {
+  if (!drag) return;
+  V.cx = drag.cx - (e.clientX - drag.x)/V.k;
+  V.cy = drag.cy + (e.clientY - drag.y)/V.k;
+  drawMap();
+});
+$('map').addEventListener('pointerup', e => {
+  if (drag && V.add && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) mapAdd(e);
+  drag = null;
+});
+$('map').addEventListener('pointercancel', () => { drag = null; });
+$('map').addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = $('map').getBoundingClientRect();
+  zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top);
+}, {passive:false});
+$('zin').addEventListener('click', () => zoom(1.5));
+$('zout').addEventListener('click', () => zoom(1/1.5));
+$('zfit').addEventListener('click', () => { const s = $('map'); fitMap(s.clientWidth, s.clientHeight); drawMap(); });
+$('bmap').addEventListener('click', () => showMap($('mapbox').hidden));
+$('vbook').addEventListener('click', () => setView('book'));
+$('vlist').addEventListener('click', () => setView('list'));
+$('rsinfo').addEventListener('click', e => {
+  const b = e.target.closest('[data-gors]');
+  if (!b) return;
+  if (S.view !== 'book') setView('book');
+  const el = document.getElementById('g' + b.dataset.gors) || document.getElementById('r' + b.dataset.gors);
+  if (el) el.scrollIntoView({behavior:'smooth', block:'start'});
+});
+let adrag = null, noClickUntil = 0;
+$('book').addEventListener('click', e => {
+  const go = e.target.closest('[data-go]');
+  if (go){ goMark(go.dataset.go); return; }
+  const sb = e.target.closest('[data-sym]');
+  if (sb){ S.open = S.open === sb.dataset.sym ? null : sb.dataset.sym; draw(); return; }
+  const pb = e.target.closest('[data-s]');
+  if (pb){
+    push();
+    const n = pb.dataset.n, a = S.sym[n] || (S.sym[n] = []), i = a.indexOf(pb.dataset.s);
+    if (i < 0) a.push(pb.dataset.s); else a.splice(i, 1);
+    if (!a.length) delete S.sym[n];
+    keep(); draw(); return;
+  }
+  const dl = e.target.closest('[data-del]');
+  if (dl){ push(); S.add = S.add.filter(a => a.no !== dl.dataset.del); rebuild(); keep(); draw(); return; }
+  const rt = e.target.closest('[data-rt]');
+  if (rt){ push(); delete S.turn[rt.dataset.rt]; keep(); draw(); return; }
+  if (performance.now() < noClickUntil) return;
+  if (S.prev || S.view !== 'book') return;
+  const sv = e.target.closest('td.dir svg');
+  if (!sv) return;
+  const ctm = sv.getScreenCTM();
+  if (!ctm) return;
+  const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(ctm.inverse());
+  const no = sv.closest('tr').id.slice(1);
+  if (S.mode === 'dot'){
+    push();
+    const d = S.dot[no] || (S.dot[no] = []);
+    const j = d.findIndex(q => Math.hypot(q[0]-p.x, q[1]-p.y) < 12);
+    if (j >= 0) d.splice(j, 1); else d.push([Math.round(p.x), Math.round(p.y)]);
+    if (!d.length) delete S.dot[no];
+    keep(); draw(); return;
+  }
+  if (Math.hypot(p.x, p.y) < 12) return;
+  push();
+  const a = Math.round(((Math.atan2(p.x, -p.y)*180/Math.PI + 360) % 360) / 15) * 15 % 360;
+  const b = S.br[no] || (S.br[no] = []);
+  const i = b.findIndex(v => Math.abs(((v - a + 540) % 360) - 180) < 20);
+  if (i >= 0) b.splice(i, 1); else b.push(a);
+  if (!b.length) delete S.br[no];
+  keep(); draw();
+});
+const mapRO = new ResizeObserver(() => drawMap());
+mapRO.observe($('mapfig'));
+
+const base = () => S.name.replace(/\.[^.]*$/, '') || 'recce';
+let dlc = null;
+async function save(name, data, type){
+  if (!dlc){
+    const u = URL.createObjectURL(new Blob([data], {type}));
+    const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 4000);
+    $('msg').textContent = name + ' を保存しました。';
+    return;
+  }
+  try { await dlc.save({filename:name, data:new Blob([data], {type})}); $('msg').textContent = name + ' を保存しました。'; }
+  catch(e){ $('msg').textContent = '保存されませんでした。'; }
+}
+
+$('f').addEventListener('change', e => readFile(e.target.files[0]));
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); readFile(e.dataTransfer.files[0]); });
+$('ind').addEventListener('input', e => { S.inD = +e.target.value; draw(); });
+$('outd').addEventListener('input', e => { S.outD = +e.target.value; draw(); });
+$('trk').addEventListener('change', e => { S.trk = e.target.checked; draw(); });
+$('book').addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.no){ S.memo[t.dataset.no] = t.value; keep(); }
+  else if (t.dataset.rsn){ S.rsn[t.dataset.rsn] = t.value; keep(); drawSide(rows()); }
+  else if (t.dataset.rsname){ S.rsname[t.dataset.rsname] = t.value; keep(); drawSide(rows()); }
+});
+$('book').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.ex){ push(); if (t.checked) S.ex[t.dataset.ex] = 1; else delete S.ex[t.dataset.ex]; keep(); draw(); }
+  else if (t.dataset.wp){ push(); S.wp[t.dataset.wp] = t.checked ? 1 : 0; keep(); draw(); }
+  else if (t.dataset.kind){ push(); S.kind[t.dataset.kind] = t.value; keep(); draw(); }
+  else if (t.dataset.org){
+    const s = String(t.value).trim().replace(',', '.'), v = parseFloat(s);
+    push();
+    if (s === '' || !isFinite(v) || v <= 0) delete S.org[t.dataset.org];
+    else S.org[t.dataset.org] = Math.round(v * 1000);
+    if (s !== '' && !(v > 0)) $('msg').textContent = '主催者の距離は km で入れてください（例 12.345）。';
+    keep(); draw();
+  }
+});
+for (const r of document.querySelectorAll('input[name=dec]')){
+  r.checked = r.value === S.dec;
+  r.addEventListener('change', e => { S.dec = e.target.value; keepPrefs(); draw(); });
+}
+for (const r of document.querySelectorAll('input[name=dig]')){
+  r.checked = +r.value === S.dig;
+  r.addEventListener('change', e => { S.dig = +e.target.value; keepPrefs(); draw(); });
+}
+$('capon').checked = S.cap;
+$('capon').addEventListener('change', e => { S.cap = e.target.checked; keepPrefs(); draw(); });
+$('lion').checked = S.li;
+$('lion').addEventListener('change', e => { S.li = e.target.checked; keepPrefs(); });
+$('prev').addEventListener('change', e => { S.prev = e.target.checked; draw(); });
+$('baddk').addEventListener('click', () => {
+  const v = parseFloat(String($('addkm').value).replace(',', '.'));
+  if (!isFinite(v) || v < 0){ $('msg').textContent = '追加する距離を km で入れてください。'; return; }
+  addKoma(v * 1000, true);
+});
+$('badd').addEventListener('click', () => {
+  V.add = !V.add;
+  $('badd').setAttribute('aria-pressed', V.add ? 'true' : 'false');
+});
+for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', e => { S.mode = e.target.value; });
+$('bundo').addEventListener('click', undo);
+$('bredo').addEventListener('click', redo);
+function svgPt(sv, e){ const c = sv.getScreenCTM(); if (!c) return null; const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(c.inverse()); }
+$('book').addEventListener('pointerdown', e => {
+  if (S.prev || S.view !== 'book') return;
+  const sv = e.target.closest('td.dir svg');
+  if (!sv) return;
+  const no = sv.closest('tr').id.slice(1), m = S.M.find(x => x.no === no);
+  if (!m) return;
+  const sh = shape(m), p = svgPt(sv, e);
+  if (sh.turn === null || !p) return;
+  const t = sh.turn*Math.PI/180, s = Math.sin(t), c = Math.cos(t);
+  const tip = Math.hypot(p.x - 62*s, p.y + 62*c) < 24;
+  const proj = p.x*s - p.y*c, along = proj > 18 && proj < 72 && Math.abs(p.x*c + p.y*s) < 10;
+  if (!(tip || along)) return;
+  e.preventDefault();
+  push();
+  adrag = {sv, no, m, moved:false};
+  try { sv.setPointerCapture(e.pointerId); } catch(err){}
+});
+$('book').addEventListener('pointermove', e => {
+  if (!adrag) return;
+  const p = svgPt(adrag.sv, e);
+  if (!p || Math.hypot(p.x, p.y) < 8) return;
+  S.turn[adrag.no] = Math.round(Math.atan2(p.x, -p.y)*180/Math.PI / 5) * 5;
+  adrag.moved = true;
+  adrag.sv.innerHTML = tulipG(shape(adrag.m), S.br[adrag.no], S.dot[adrag.no], adrag.sv.dataset.l === '1');
+});
+function endDrag(){
+  if (!adrag) return;
+  const d = adrag; adrag = null;
+  noClickUntil = performance.now() + 350;
+  if (!d.moved){ H.u.pop(); updUR(); return; }
+  keep(); draw();
+}
+$('book').addEventListener('pointerup', endDrag);
+$('book').addEventListener('pointercancel', endDrag);
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.target.closest && e.target.closest('textarea,select,input:not([type]),input[type=text],input[type=number]')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey){ e.preventDefault(); undo(); }
+  else if ((k === 'z' && e.shiftKey) || k === 'y'){ e.preventDefault(); redo(); }
+});
+$('bcopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(csv()); $('msg').textContent = 'CSVをコピーしました。表計算ソフトに貼り付けられます。'; }
+  catch(e){ $('msg').textContent = 'コピーできませんでした。'; }
+});
+$('bcsv').addEventListener('click', () => save(base()+'_recce.csv', '﻿'+csv(), 'text/csv'));
+$('bprint').addEventListener('click', () => save(base()+'_recce_note.html', printable(), 'text/html'));
+$('blist').addEventListener('click', () => save(base()+'_input_sheet.html', printList(), 'text/html'));
+$('bkml').addEventListener('click', () => save(base()+'_recce.kml', kml(), 'application/vnd.google-earth.kml+xml'));
+$('bjson').addEventListener('click', () => {
+  if (S.sample){ $('msg').textContent = 'サンプルは保存できません。ログを開いてください。'; return; }
+  save(base()+'_share.json', JSON.stringify({app:'ARM Recce Editor', v:1, name:S.name, log:S.raw, state:stateObj()}), 'application/json');
+});
+$('bshare').addEventListener('click', shareNow);
+$('shl').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openShared(b.dataset.open); });
+$('book').addEventListener('focusout', () => setTimeout(() => { if (SH.deferred && !editing()){ const st = SH.deferred; SH.deferred = null; applyState(JSON.parse(st)); } }, 50));
+
+const STATE_KEYS = ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname','add'];
+function stateObj(){ const o = {}; for (const k of STATE_KEYS) o[k] = S[k]; return o; }
+const SYNC_URL = 'https://script.google.com/macros/s/AKfycbw9y4BNV6HZri0oMymfk0Y5CEollibC7FZAwxODKkRYd74bBhR8-VyDtwYJUIgEo8VQ/exec';  // ← Apps Script のウェブアプリURLをここに貼ると、クルーは入力不要になります
+const SH = {url:'', key:'', who:'', on:false, id:null, rev:0, timer:null, writing:false, again:false, applying:false, deferred:null, list:[], err:'', poll:null, lpoll:null, busy:false};
+try { const c = JSON.parse(localStorage.getItem('rcsync') || 'null'); if (c){ SH.url = c.url || ''; SH.key = c.key || ''; SH.who = c.who || ''; } } catch(e){}
+if (!SH.url) SH.url = SYNC_URL;
+{ const m = (location.hash || '').match(/[#&]k=([^&]+)/); if (m){ SH.key = decodeURIComponent(m[1]); try { history.replaceState(null, '', location.pathname + location.search); } catch(e){} } }
+function keepSync(){ try { localStorage.setItem('rcsync', JSON.stringify({url:SH.url, key:SH.key, who:SH.who})); } catch(e){} }
+const editing = () => { const a = document.activeElement; return !!(a && $('book').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+function logId(){
+  let h = 0;
+  for (const c of S.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return 'L' + (S.T[0] ? Math.round(S.T[0].t) : 0) + '-' + h.toString(36);
+}
+const when = ms => { const d = new Date(ms); return (d.getMonth()+1) + '/' + d.getDate() + ' ' + pad(d.getHours(),2) + ':' + pad(d.getMinutes(),2); };
+async function api(params, body){
+  if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(SH.url)) throw new Error('url');
+  let r;
+  if (body) r = await fetch(SH.url, {method:'POST', body:JSON.stringify(Object.assign({key:SH.key}, body))});
+  else r = await fetch(SH.url + '?' + new URLSearchParams(Object.assign({key:SH.key}, params)).toString());
+  const j = await r.json();
+  if (!j.ok){ const e = new Error(j.error || 'ng'); e.code = j.error; throw e; }
+  return j;
+}
+function shStatus(){
+  const el = $('shs');
+  el.className = 'shs';
+  $('shset').hidden = SH.on && !SH.showSet;
+  $('brefresh').hidden = !SH.on;
+  $('bshare').hidden = !(SH.on && !SH.id && !S.sample && S.raw);
+  if (SH.err){ el.className = 'shs w'; el.textContent = SH.err; return; }
+  if (!SH.on){ el.textContent = SH.busy ? '接続しています…' : '同期URLとパスコードを入れて「つなぐ」を押してください。'; return; }
+  if (SH.id){ el.textContent = '共有中：' + S.name + (SH.timer || SH.writing ? '（送信中…）' : SH.at ? '（最終更新 ' + when(SH.at) + (SH.by ? '・' + SH.by : '') + '）' : ''); return; }
+  el.textContent = S.sample ? 'つながっています。ログを開くと共有できます。共有済みのログは下の一覧から開けます。' : 'つながっています。このログはまだ共有していません。';
+}
+function applyState(v){
+  SH.applying = true;
+  for (const k of STATE_KEYS) S[k] = v && v[k] ? v[k] : (k === 'add' ? [] : {});
+  rebuild(); keep();
+  SH.applying = false;
+  draw();
+}
+function failNet(e, what){
+  if (e && e.code === 'key') SH.err = 'パスコードが違います。「接続の設定」から入れ直してください。';
+  else if (e && e.message === 'url') SH.err = '同期URLが正しくありません（https://script.google.com/… の形です）。';
+  else SH.err = what + 'できませんでした。通信を確認してください（変更はこのブラウザには残っています）。';
+  shStatus();
+}
+function schedulePush(){
+  clearTimeout(SH.timer);
+  SH.timer = setTimeout(() => { SH.timer = null; pushState(); }, 1500);
+  shStatus();
+}
+async function pushState(){
+  if (!SH.on || !SH.id) return;
+  if (SH.writing){ SH.again = true; return; }
+  SH.writing = true; shStatus();
+  try { const j = await api(null, {action:'save', id:SH.id, st:JSON.stringify(stateObj()), by:SH.who}); SH.rev = j.meta.rev; SH.at = j.meta.updatedAt; SH.by = j.meta.updatedBy; SH.err = ''; }
+  catch(e){ failNet(e, '送信'); }
+  SH.writing = false;
+  if (SH.again){ SH.again = false; pushState(); }
+  shStatus();
+}
+function detach(){
+  clearInterval(SH.poll); SH.poll = null;
+  clearTimeout(SH.timer); SH.timer = null;
+  SH.id = null; SH.rev = 0; SH.at = 0; SH.by = ''; SH.deferred = null;
+  renderList();
+}
+async function pollOnce(){
+  if (!SH.id || document.hidden || SH.timer || SH.writing) return;
+  const id = SH.id;
+  try {
+    const j = await api({action:'get', id});
+    if (id !== SH.id) return;
+    if (!j.exists){ detach(); shStatus(); return; }
+    if (j.meta.rev !== SH.rev){
+      const f = await api({action:'get', id, full:'1'});
+      if (id !== SH.id || SH.timer || SH.writing) return;
+      SH.rev = f.meta.rev; SH.at = f.meta.updatedAt; SH.by = f.meta.updatedBy;
+      if (typeof f.meta.st === 'string' && f.meta.st !== JSON.stringify(stateObj())){
+        if (editing()) SH.deferred = f.meta.st;
+        else { try { applyState(JSON.parse(f.meta.st)); } catch(e){} }
+      }
+    }
+    if (SH.err && !SH.err.startsWith('パスコード')) SH.err = '';
+    shStatus();
+  } catch(e){ failNet(e, '最新の内容を取得'); }
+}
+function attach(id, meta){
+  detach();
+  SH.id = id;
+  if (meta){ SH.rev = meta.rev; SH.at = meta.updatedAt; SH.by = meta.updatedBy; }
+  SH.poll = setInterval(pollOnce, 20000);
+  shStatus(); renderList();
+}
+async function linkIfShared(){
+  if (!SH.on || S.sample){ shStatus(); return; }
+  const id = logId();
+  try {
+    const j = await api({action:'get', id, full:'1'});
+    if (j.exists){
+      if (typeof j.meta.st === 'string'){ try { applyState(JSON.parse(j.meta.st)); } catch(e){} }
+      attach(id, j.meta);
+      $('msg').textContent = 'このログは共有済みです。共有の内容を表示しています。';
+      return;
+    }
+  } catch(e){ failNet(e, '共有の確認が'); }
+  shStatus();
+}
+async function shareNow(){
+  if (!SH.on || S.sample || !S.raw) return;
+  $('bshare').disabled = true; $('shs').textContent = '共有しています…（ログが大きいと少しかかります）';
+  try {
+    const id = logId();
+    const j = await api(null, {action:'share', id, name:S.name, log:S.raw, st:JSON.stringify(stateObj()), by:SH.who});
+    SH.err = '';
+    attach(id, j.meta);
+    loadList();
+    $('msg').textContent = '共有しました。日本側では一覧からこのログを開けます。';
+  } catch(e){ failNet(e, '共有'); }
+  $('bshare').disabled = false;
+}
+async function openShared(id){
+  $('shs').textContent = '共有のログを読み込んでいます…';
+  try {
+    const [m, r] = await Promise.all([api({action:'get', id, full:'1'}), api({action:'raw', id})]);
+    if (!m.exists || !r.exists){ $('msg').textContent = 'このログは見つかりませんでした。'; shStatus(); return; }
+    load(r.log, String(m.meta.name || 'log'));
+    if (typeof m.meta.st === 'string'){ try { applyState(JSON.parse(m.meta.st)); } catch(e){} }
+    attach(id, m.meta);
+    $('msg').textContent = '共有のログ ' + String(m.meta.name || '') + ' を開きました。';
+  } catch(e){ failNet(e, '共有のログを読み込み'); }
+}
+function renderList(){
+  const el = $('shl');
+  if (!SH.on){ el.innerHTML = ''; return; }
+  if (!SH.list.length){ el.innerHTML = '<p class="hint" style="margin:0">共有しているログはまだありません。</p>'; return; }
+  el.innerHTML = SH.list.map(x => '<div class="shi'+(x.id === SH.id ? ' cur' : '')+'"><div><b>'+esc(x.name || x.id)+'</b><span>'+(x.updatedAt ? '更新 '+when(x.updatedAt) : '')+(x.updatedBy ? '・'+esc(x.updatedBy) : '')+'</span></div>'
+    + (x.id === SH.id ? '<span>表示中</span>' : '<button type="button" data-open="'+esc(x.id)+'">開く</button>') + '</div>').join('');
+}
+async function loadList(){
+  if (!SH.on) return;
+  try { const j = await api({action:'list'}); SH.list = Array.isArray(j.list) ? j.list.filter(x => x && typeof x.id === 'string') : []; renderList(); }
+  catch(e){ failNet(e, '一覧を取得'); }
+}
+async function connect(){
+  SH.busy = true; SH.err = ''; shStatus();
+  try {
+    await api({action:'list'}).then(j => { SH.list = Array.isArray(j.list) ? j.list.filter(x => x && typeof x.id === 'string') : []; });
+    SH.on = true; SH.showSet = false; keepSync();
+    clearInterval(SH.lpoll); SH.lpoll = setInterval(() => { if (!document.hidden) loadList(); }, 60000);
+    renderList();
+    if (!S.sample) await linkIfShared();
+  } catch(e){ SH.on = false; failNet(e, '接続'); }
+  SH.busy = false; shStatus();
+}
+
+load(SAMPLE, 'サンプル', true);
+$('surl').value = SH.url; $('skey').value = SH.key; $('sname').value = SH.who;
+$('bconn').addEventListener('click', () => {
+  SH.url = $('surl').value.trim(); SH.key = $('skey').value.trim(); SH.who = $('sname').value.trim();
+  connect();
+});
+$('bsset').addEventListener('click', () => { SH.showSet = !SH.showSet; $('shset').hidden = !SH.showSet && SH.on; if (!$('shset').hidden) $('surl').focus(); });
+$('brefresh').addEventListener('click', () => { loadList(); pollOnce(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && SH.on){ pollOnce(); loadList(); } });
+shStatus();
+if (SH.url && SH.key) connect();
+
+if (!(window.claude && window.claude.use)) for (const id of ['bprint','blist','bcsv','bkml']) $(id).hidden = false;
+if (window.claude && window.claude.use){
+  window.claude.use('downloads').then(d => {
+    if (!d) return;
+    dlc = d;
+    for (const id of ['bprint','blist','bcsv','bkml']) $(id).hidden = false;
+  }).catch(() => {});
+}
+}
+</script>
+</body>
+</html>
