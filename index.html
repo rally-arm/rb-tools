@@ -89,6 +89,8 @@ input[type=range]{width:100%;accent-color:var(--blue);height:32px}
 .key svg{width:44px;height:16px}
 .rgrp{display:flex!important;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:14px;margin-top:10px}
 .rgrp label{margin:0}
+.rgrp>span{flex-basis:100%;font-weight:700;font-size:13px}
+#brline{display:grid!important;grid-template-columns:1fr 1fr;gap:6px 8px}#brline label{white-space:nowrap;gap:5px!important}#brline svg{width:28px;flex:none}#brline>span{grid-column:1/-1}
 .ur{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .addk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:14px}
 .addk label{margin:0!important}
@@ -164,13 +166,15 @@ button:disabled{opacity:.4;cursor:default}
         <label class="chk"><input type="radio" name="mode" value="br" checked>枝道</label>
         <label class="chk"><input type="radio" name="mode" value="dot">黒丸（目標物の位置）</label>
         <label class="chk"><input type="radio" name="mode" value="fr">自由に描く</label></div>
+      <div class="rgrp" id="brline" role="radiogroup" aria-label="枝道の線"><span>枝道の線</span>
+        <label class="chk"><input type="radio" name="brs" value="00" checked><svg viewBox="0 0 40 12" width="40" height="12" aria-hidden="true"><line x1="3" y1="6" x2="37" y2="6" stroke="#111" stroke-width="3" stroke-linecap="round"/></svg>細・実線</label><label class="chk"><input type="radio" name="brs" value="01"><svg viewBox="0 0 40 12" width="40" height="12" aria-hidden="true"><line x1="3" y1="6" x2="37" y2="6" stroke="#111" stroke-width="3" stroke-linecap="butt" stroke-dasharray="6 4"/></svg>細・破線</label><label class="chk"><input type="radio" name="brs" value="10"><svg viewBox="0 0 40 12" width="40" height="12" aria-hidden="true"><line x1="3" y1="6" x2="37" y2="6" stroke="#111" stroke-width="5" stroke-linecap="round"/></svg>太・実線</label><label class="chk"><input type="radio" name="brs" value="11"><svg viewBox="0 0 40 12" width="40" height="12" aria-hidden="true"><line x1="3" y1="6" x2="37" y2="6" stroke="#111" stroke-width="5" stroke-linecap="butt" stroke-dasharray="6 4"/></svg>太・破線</label></div>
       <div class="rgrp" id="frline" role="radiogroup" aria-label="自由に描く線の形" hidden><span>線の形</span>
         <label class="chk"><input type="radio" name="frc" value="1" checked>曲線</label>
         <label class="chk"><input type="radio" name="frc" value="0">折れ線（角あり）</label></div>
-      <p class="hint" id="frhint" hidden>コマ図の上をドラッグして描きます。そのコマの自動の図（進入線・矢印・足した枝道・黒丸）は消え、灰色の下絵だけが残ります。<b>最初の1本がルート</b>（始点に黒丸、終点に矢印）、2本目からは枝道です。「自由描画を消す」で自動の図に戻ります。枝道の端はルートに近ければくっつきます。線をタップすると消えます。</p>
+      <p class="hint" id="frhint" hidden>コマ図の上をドラッグして描きます。そのコマの自動の図（進入線・矢印・足した枝道・黒丸）は消え、灰色の下絵だけが残ります。<b>最初の1本がルート</b>（始点に黒丸、終点に矢印）、2本目からは枝道です。「自由描画を消す」で自動の図に戻ります。枝道の端はルートに近ければくっつきます。線をタップすると消えます（枝道は、違う線を選んでタップすると種類が変わります）。</p>
       <div class="ur"><button id="bundo" type="button" disabled>元に戻す</button><button id="bredo" type="button" disabled>やり直す</button></div>
       <div class="addk"><label for="addkm">TOTAL</label><input id="addkm" type="number" step="0.001" min="0" inputmode="decimal" placeholder="1.250"><span>kmに</span><button id="baddk" type="button">コマを追加</button></div>
-      <p class="hint">各コマの「種別」で、セルフPC候補・注意・RSスタート・STOPを選びます。本体の赤ボタンで記録したRSスタート／フィニッシュには、自動で種別が付きます（違えば種別を変えてください）。RSはRSスタートからSTOPまでで、その間は灰色の地と太い帯になります。Ctrl+Z（Macは⌘Z）で戻り、Ctrl+Yでやり直します。矢印は先端をつまんで角度を変えられます。</p>
+      <p class="hint">各コマの「種別」で、セルフPC候補・注意・RSスタート・STOPを選びます。本体の赤ボタンで記録したRSスタート／フィニッシュには、自動で種別が付きます（違えば種別を変えてください）。RSはRSスタートからSTOPまでで、その間は灰色の地と太い帯になります。Ctrl+Z（Macは⌘Z）で戻り、Ctrl+Yでやり直します。矢印は先端をつまんで角度を変えられます。枝道は「枝道の線」で太さと実線／破線を選べます。描いた枝道を違う線を選んでタップすると種類が変わり、同じ線でタップすると消えます。</p>
     </div>
     <div class="panel">
       <h2>コマ図の形</h2>
@@ -421,6 +425,12 @@ function word(t){
 }
 
 // ---- 自由に描く（S.fr[no] = {r:{p:[[x,y]…],c:1}, b:[{p:…,c:0|1}…]}） ----
+// 枝道の線：w=1 太い（ルートと同じ）／d=1 破線
+const brAng = v => typeof v === 'number' ? v : v.a;
+function brAttr(w, d){
+  return 'stroke="#111" stroke-width="'+(w?8:6)+'" stroke-linecap="'+(d?'butt':'round')+'" stroke-linejoin="round"'+(d?' stroke-dasharray="'+(w?'11 7':'9 6')+'"':'');
+}
+function brSel(){ const v = (document.querySelector('input[name=brs]:checked') || {value:'00'}).value; return {w:+v[0], d:+v[1]}; }
 function frRdp(P, eps){
   if (P.length < 3) return P.slice();
   const [a, b] = [P[0], P[P.length-1]], L = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1;
@@ -464,7 +474,7 @@ function frTrim(P, len){          // 終点から len だけ手前で切る（�
 }
 function frG(fr){
   let g = '';
-  for (const b of (fr.b || [])) g += '<path d="'+frD(b.p, b.c)+'" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>';
+  for (const b of (fr.b || [])) g += '<path d="'+frD(b.p, b.c)+'" fill="none" '+brAttr(b.w, b.d)+'/>';
   const r = fr.r;
   if (r && r.p.length > 1){
     const P = r.p, e = P[P.length-1];
@@ -486,9 +496,9 @@ function tulipG(sh, br, dots, li, fr){
     for (const d of (dots || [])) g += '<circle cx="'+d[0]+'" cy="'+d[1]+'" r="7" fill="#111"/>';
     return g;
   }
-  for (const a of (br || [])){
-    const r = a*Math.PI/180;
-    g += '<line x1="0" y1="0" x2="'+(58*Math.sin(r)).toFixed(1)+'" y2="'+(-58*Math.cos(r)).toFixed(1)+'" stroke="#111" stroke-width="6" stroke-linecap="round"/>';
+  for (const v of (br || [])){
+    const r = brAng(v)*Math.PI/180, w = v.w || 0, dd = v.d || 0;
+    g += '<line x1="'+(dd?(10*Math.sin(r)).toFixed(1):0)+'" y1="'+(dd?(-10*Math.cos(r)).toFixed(1):0)+'" x2="'+(58*Math.sin(r)).toFixed(1)+'" y2="'+(-58*Math.cos(r)).toFixed(1)+'" '+brAttr(w, dd)+'/>';
   }
   g += '<line x1="0" y1="'+L+'" x2="0" y2="0" stroke="#111" stroke-width="8" stroke-linecap="round"/><circle cx="0" cy="'+L+'" r="9" fill="#111"/>';
   if (t !== null){
@@ -1010,8 +1020,11 @@ $('book').addEventListener('click', e => {
   push();
   const a = Math.round(((Math.atan2(p.x, -p.y)*180/Math.PI + 360) % 360) / 15) * 15 % 360;
   const b = S.br[no] || (S.br[no] = []);
-  const i = b.findIndex(v => Math.abs(((v - a + 540) % 360) - 180) < 20);
-  if (i >= 0) b.splice(i, 1); else b.push(a);
+  const st = brSel(), nv = st.w || st.d ? {a, w:st.w, d:st.d} : a;
+  const i = b.findIndex(v => Math.abs(((brAng(v) - a + 540) % 360) - 180) < 20);
+  if (i < 0) b.push(nv);
+  else if ((b[i].w || 0) === st.w && (b[i].d || 0) === st.d) b.splice(i, 1);   // 同じ線ならタップで消す
+  else b[i] = {a:brAng(b[i]), w:st.w, d:st.d};                                // 違う線なら種類を変える
   if (!b.length) delete S.br[no];
   keep(); draw();
 });
@@ -1080,7 +1093,7 @@ $('badd').addEventListener('click', () => {
   V.add = !V.add;
   $('badd').setAttribute('aria-pressed', V.add ? 'true' : 'false');
 });
-for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', e => { S.mode = e.target.value; $('frline').hidden = $('frhint').hidden = S.mode !== 'fr'; });
+for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', e => { S.mode = e.target.value; $('frline').hidden = $('frhint').hidden = S.mode !== 'fr'; $('brline').hidden = S.mode === 'dot'; });
 $('bundo').addEventListener('click', undo);
 $('bredo').addEventListener('click', redo);
 function svgPt(sv, e){ const c = sv.getScreenCTM(); if (!c) return null; const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(c.inverse()); }
@@ -1143,7 +1156,11 @@ function frEnd(){
     cand.sort((a, b) => a.d - b.d);
     if (!cand.length || cand[0].d > 10) return;
     push();
-    if (cand[0].k === 'r') cur.r = null; else cur.b.splice(cand[0].k, 1);
+    const st = brSel();
+    if (cand[0].k === 'r') cur.r = null;
+    else { const o = cur.b[cand[0].k];
+      if ((o.w || 0) === st.w && (o.d || 0) === st.d) cur.b.splice(cand[0].k, 1);   // 同じ線ならタップで消す
+      else { o.w = st.w; o.d = st.d; } }                                          // 違う線なら種類を変える
   } else {
     const c = +document.querySelector('input[name=frc]:checked').value;
     let Q = frRdp(P, c ? 2.5 : 5).map(q => [Math.round(q[0]), Math.round(q[1])]);
@@ -1155,7 +1172,8 @@ function frEnd(){
       const s0 = frNear(lines, Q[0]), s1 = frNear(lines, Q[Q.length-1]);
       if (s0.p && s0.d < 14) Q[0] = s0.p.map(Math.round);
       if (s1.p && s1.d < 14 && Q.length > 2) Q[Q.length-1] = s1.p.map(Math.round);
-      cur.b.push({p:Q, c});
+      const st = brSel();
+      cur.b.push({p:Q, c, w:st.w, d:st.d});
     }
   }
   if (!cur.r && !cur.b.length) delete S.fr[no]; else S.fr[no] = cur;
