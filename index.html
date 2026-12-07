@@ -162,7 +162,12 @@ button:disabled{opacity:.4;cursor:default}
       <h2>編集</h2>
       <div class="rgrp" role="radiogroup" aria-label="コマ図をクリックしたとき"><span>コマ図のクリック</span>
         <label class="chk"><input type="radio" name="mode" value="br" checked>枝道</label>
-        <label class="chk"><input type="radio" name="mode" value="dot">黒丸（目標物の位置）</label></div>
+        <label class="chk"><input type="radio" name="mode" value="dot">黒丸（目標物の位置）</label>
+        <label class="chk"><input type="radio" name="mode" value="fr">自由に描く</label></div>
+      <div class="rgrp" id="frline" role="radiogroup" aria-label="自由に描く線の形" hidden><span>線の形</span>
+        <label class="chk"><input type="radio" name="frc" value="1" checked>曲線</label>
+        <label class="chk"><input type="radio" name="frc" value="0">折れ線（角あり）</label></div>
+      <p class="hint" id="frhint" hidden>コマ図の上をドラッグして描きます。そのコマの自動の図（進入線・矢印・足した枝道・黒丸）は消え、灰色の下絵だけが残ります。<b>最初の1本がルート</b>（始点に黒丸、終点に矢印）、2本目からは枝道です。「自由描画を消す」で自動の図に戻ります。枝道の端はルートに近ければくっつきます。線をタップすると消えます。</p>
       <div class="ur"><button id="bundo" type="button" disabled>元に戻す</button><button id="bredo" type="button" disabled>やり直す</button></div>
       <div class="addk"><label for="addkm">TOTAL</label><input id="addkm" type="number" step="0.001" min="0" inputmode="decimal" placeholder="1.250"><span>kmに</span><button id="baddk" type="button">コマを追加</button></div>
       <p class="hint">各コマの「種別」で、セルフPC候補・注意・RSスタート・STOPを選びます。本体の赤ボタンで記録したRSスタート／フィニッシュには、自動で種別が付きます（違えば種別を変えてください）。RSはRSスタートからSTOPまでで、その間は灰色の地と太い帯になります。Ctrl+Z（Macは⌘Z）で戻り、Ctrl+Yでやり直します。矢印は先端をつまんで角度を変えられます。</p>
@@ -209,7 +214,7 @@ button:disabled{opacity:.4;cursor:default}
 <script>
 {
 const SAMPLE = "#ARM TT Raid RB v1.0.1\nS,2026-12-01,00:00:00.00\nT,2026-12-01,00:00:00.00,0.000,0.000,35.2000624,135.1000134,10,40\nT,2026-12-01,00:00:02.00,0.022,0.022,35.2002603,135.1000558,10,40\nT,2026-12-01,00:00:04.00,0.044,0.044,35.2004583,135.1000982,10,40\nT,2026-12-01,00:00:06.00,0.067,0.067,35.2006563,135.1001406,10,40\nT,2026-12-01,00:00:08.00,0.089,0.089,35.2008543,135.1001830,10,40\nT,2026-12-01,00:00:10.00,0.111,0.111,35.2010523,135.1002255,10,40\nT,2026-12-01,00:00:12.00,0.133,0.133,35.2012502,135.1002679,9,40\nT,2026-12-01,00:00:14.00,0.156,0.156,35.2014482,135.1003103,10,40\nT,2026-12-01,00:00:16.00,0.178,0.178,35.2016462,135.1003527,10,40\nT,2026-12-01,00:00:18.00,0.200,0.200,35.2018442,135.1003952,10,40\nT,2026-12-01,00:00:20.00,0.222,0.222,35.2020422,135.1004376,10,40\nT,2026-12-01,00:00:22.00,0.244,0.244,35.2022398,135.1004815,18,40\nM,001,2026-12-01,00:00:22.68,0.252,0.252,35.2022941,135.1005289,57,40,1\nT,2026-12-01,00:00:23.00,0.256,0.256,35.2023059,135.1005650,77,40\nT,2026-12-01,00:00:24.00,0.267,0.267,35.2023027,135.1006866,94,40\nT,2026-12-01,00:00:26.00,0.289,0.289,35.2022851,135.1009300,94,40\nT,2026-12-01,00:00:28.00,0.311,0.311,35.2022676,135.1011733,94,40\nT,2026-12-01,00:00:30.00,0.333,0.333,35.2022501,135.1014167,94,40\nT,2026-12-01,00:00:32.00,0.356,0.356,35.2022326,135.1016601,94,40\nT,2026-12-01,00:00:34.00,0.378,0.378,35.2022151,135.1019034,94,40\nT,2026-12-01,00:00:36.00,0.400,0.400,35.2021975,135.1021468,94,40\nT,2026-12-01,00:00:38.00,0.422,0.422,35.2021800,135.1023902,94,40\nT,2026-12-01,00:00:40.00,0.444,0.444,35.2021625,135.1026335,94,40\nT,2026-12-01,00:00:42.00,0.467,0.467,35.2021450,135.1028769,94,40\nT,2026-12-01,00:00:44.00,0.489,0.489,35.2021274,135.1031202,94,40\nT,2026-12-01,00:00:46.00,0.511,0.511,35.2021099,135.1033636,94,40\nT,2026-12-01,00:00:48.00,0.533,0.533,35.2020924,135.1036070,94,40\nT,2026-12-01,00:00:50.00,0.556,0.556,35.2020749,135.1038503,94,40\nT,2026-12-01,00:00:51.00,0.567,0.567,35.2020772,135.1039718,77,40\nM,002,2026-12-01,00:00:51.48,0.572,0.572,35.2020929,135.1040272,64,40,1\nT,2026-12-01,00:00:52.00,0.578,0.578,35.2021200,135.1040813,53,40\nT,2026-12-01,00:00:54.00,0.600,0.600,35.2022490,135.1042686,49,40\nT,2026-12-01,00:00:56.00,0.622,0.622,35.2023782,135.1044558,49,40\nT,2026-12-01,00:00:58.00,0.644,0.644,35.2025074,135.1046429,49,40\nT,2026-12-01,00:01:00.00,0.667,0.667,35.2026367,135.1048301,49,40\nT,2026-12-01,00:01:02.00,0.689,0.689,35.2027659,135.1050172,49,40\nT,2026-12-01,00:01:04.00,0.711,0.711,35.2028951,135.1052043,49,40\nT,2026-12-01,00:01:06.00,0.733,0.733,35.2030243,135.1053915,49,40\nT,2026-12-01,00:01:08.00,0.756,0.756,35.2031535,135.1055786,50,40\nT,2026-12-01,00:01:10.00,0.778,0.778,35.2032828,135.1057658,49,40\nT,2026-12-01,00:01:12.00,0.800,0.800,35.2034120,135.1059529,50,40\nT,2026-12-01,00:01:14.00,0.822,0.822,35.2035412,135.1061401,49,40\nT,2026-12-01,00:01:16.00,0.844,0.844,35.2036803,135.1063127,16,40\nM,003,2026-12-01,00:01:16.68,0.852,0.852,35.2037459,135.1063007,330,40,1\nT,2026-12-01,00:01:17.00,0.856,0.856,35.2037718,135.1062777,321,40\nT,2026-12-01,00:01:18.00,0.867,0.867,35.2038488,135.1061992,319,40\nT,2026-12-01,00:01:20.00,0.889,0.889,35.2040028,135.1060421,319,40\nT,2026-12-01,00:01:22.00,0.911,0.911,35.2041568,135.1058851,319,40\nT,2026-12-01,00:01:24.00,0.933,0.933,35.2043108,135.1057281,319,40\nT,2026-12-01,00:01:26.00,0.956,0.956,35.2044648,135.1055711,319,40\nT,2026-12-01,00:01:28.00,0.978,0.978,35.2046188,135.1054140,320,40\nT,2026-12-01,00:01:30.00,1.000,1.000,35.2047728,135.1052570,320,40\nT,2026-12-01,00:01:32.00,1.022,1.022,35.2049268,135.1051000,319,40\nT,2026-12-01,00:01:34.00,1.044,1.044,35.2050808,135.1049429,319,40\nT,2026-12-01,00:01:36.00,1.067,1.067,35.2052348,135.1047859,319,40\nT,2026-12-01,00:01:37.00,1.078,1.078,35.2053129,135.1047092,325,40\nT,2026-12-01,00:01:38.00,1.089,1.089,35.2054014,135.1046517,338,40\nM,004,2026-12-01,00:01:38.28,1.092,1.092,35.2054278,135.1046401,341,40,1\nT,2026-12-01,00:01:39.00,1.100,1.100,35.2054976,135.1046166,344,40\nT,2026-12-01,00:01:41.00,1.122,1.122,35.2056917,135.1045533,345,40\nT,2026-12-01,00:01:43.00,1.144,1.144,35.2058859,135.1044901,345,40\nT,2026-12-01,00:01:45.00,1.167,1.167,35.2060801,135.1044269,345,40\nT,2026-12-01,00:01:47.00,1.189,1.189,35.2062743,135.1043637,345,40\nT,2026-12-01,00:01:49.00,1.211,1.211,35.2064685,135.1043004,345,40\nT,2026-12-01,00:01:51.00,1.233,1.233,35.2066627,135.1042372,345,40\nT,2026-12-01,00:01:53.00,1.256,1.256,35.2068568,135.1041740,345,40\nT,2026-12-01,00:01:55.00,1.278,1.278,35.2070510,135.1041108,345,40\nT,2026-12-01,00:01:57.00,1.300,1.300,35.2072452,135.1040475,345,40\nT,2026-12-01,00:01:59.00,1.322,1.322,35.2074394,135.1039843,345,40\nT,2026-12-01,00:02:01.00,1.344,1.344,35.2076336,135.1039211,345,40\nT,2026-12-01,00:02:03.00,1.367,1.367,35.2078278,135.1038578,345,40\nT,2026-12-01,00:02:04.00,1.378,1.378,35.2079225,135.1038189,325,40\nT,2026-12-01,00:02:05.00,1.389,1.389,35.2079620,135.1037135,267,40\nM,005,2026-12-01,00:02:05.28,1.392,1.392,35.2079581,135.1036797,260,40,1\nT,2026-12-01,00:02:06.00,1.400,1.400,35.2079456,135.1035931,260,40\nT,2026-12-01,00:02:08.00,1.422,1.422,35.2079106,135.1033525,260,40\nT,2026-12-01,00:02:10.00,1.444,1.444,35.2078757,135.1031119,260,40\nT,2026-12-01,00:02:12.00,1.467,1.467,35.2078408,135.1028713,260,40\nT,2026-12-01,00:02:14.00,1.489,1.489,35.2078059,135.1026307,260,40\nT,2026-12-01,00:02:16.00,1.511,1.511,35.2077710,135.1023902,260,40\nT,2026-12-01,00:02:18.00,1.533,1.533,35.2077361,135.1021496,260,40\nT,2026-12-01,00:02:20.00,1.556,1.556,35.2077012,135.1019090,260,40\nT,2026-12-01,00:02:22.00,1.578,1.578,35.2076663,135.1016684,260,40\n";
-const S = {name:'', T:[], M:[], base:[], inD:40, outD:60, trk:true, ex:{}, memo:{}, wp:{}, br:{}, sym:{}, dot:{}, turn:{}, kind:{}, org:{}, rsn:{}, rsname:{}, mode:'br', open:null, dec:'.', dig:3, add:[], cap:false, prev:false, li:false, view:'book', key:'', sample:true, total:0};
+const S = {name:'', T:[], M:[], base:[], inD:40, outD:60, trk:true, ex:{}, memo:{}, wp:{}, br:{}, sym:{}, dot:{}, turn:{}, fr:{}, kind:{}, org:{}, rsn:{}, rsname:{}, mode:'br', open:null, dec:'.', dig:3, add:[], cap:false, prev:false, li:false, view:'book', key:'', sample:true, total:0};
 const KINDS = [['n','通常'],['lm','セルフPC候補'],['ct','注意'],['rss','RSスタート'],['stop','STOP']];
 const KN = Object.fromEntries(KINDS);
 const kname = r => r.k === 'lm' && r.org > 0 ? 'セルフPC' : KN[r.k];
@@ -415,10 +420,72 @@ function word(t){
   return '鋭角' + lr;
 }
 
-function tulipG(sh, br, dots, li){
+// ---- 自由に描く（S.fr[no] = {r:{p:[[x,y]…],c:1}, b:[{p:…,c:0|1}…]}） ----
+function frRdp(P, eps){
+  if (P.length < 3) return P.slice();
+  const [a, b] = [P[0], P[P.length-1]], L = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1;
+  let k = 0, dm = 0;
+  for (let i = 1; i < P.length-1; i++){
+    const d = Math.abs((b[0]-a[0])*(a[1]-P[i][1]) - (a[0]-P[i][0])*(b[1]-a[1])) / L;
+    if (d > dm){ dm = d; k = i; }
+  }
+  if (dm <= eps) return [a, b];
+  return frRdp(P.slice(0, k+1), eps).slice(0, -1).concat(frRdp(P.slice(k), eps));
+}
+function frD(P, c){
+  const f = v => v.toFixed(1);
+  if (P.length < 2) return '';
+  if (!c || P.length < 3) return 'M' + P.map(q => f(q[0])+' '+f(q[1])).join('L');
+  let d = 'M'+f(P[0][0])+' '+f(P[0][1]);
+  for (let i = 0; i < P.length-1; i++){
+    const p0 = P[i-1] || P[i], p1 = P[i], p2 = P[i+1], p3 = P[i+2] || p2;
+    d += 'C'+f(p1[0]+(p2[0]-p0[0])/6)+' '+f(p1[1]+(p2[1]-p0[1])/6)+' '+f(p2[0]-(p3[0]-p1[0])/6)+' '+f(p2[1]-(p3[1]-p1[1])/6)+' '+f(p2[0])+' '+f(p2[1]);
+  }
+  return d;
+}
+function frNear(lines, q){       // 線の上でいちばん近い点
+  let best = null, bd = 1e9;
+  for (const P of lines) for (let i = 0; i < P.length-1; i++){
+    const a = P[i], b = P[i+1], vx = b[0]-a[0], vy = b[1]-a[1], l2 = vx*vx + vy*vy || 1;
+    const t = Math.max(0, Math.min(1, ((q[0]-a[0])*vx + (q[1]-a[1])*vy) / l2));
+    const x = a[0]+vx*t, y = a[1]+vy*t, d = Math.hypot(q[0]-x, q[1]-y);
+    if (d < bd){ bd = d; best = [x, y]; }
+  }
+  return {p:best, d:bd};
+}
+function frTrim(P, len){          // 終点から len だけ手前で切る（矢印の頭のぶん）
+  const Q = P.map(q => q.slice());
+  while (Q.length > 1){
+    const a = Q[Q.length-2], b = Q[Q.length-1], l = Math.hypot(b[0]-a[0], b[1]-a[1]);
+    if (l > len){ const t = (l-len)/l; Q[Q.length-1] = [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t]; return Q; }
+    len -= l; Q.pop();
+  }
+  return Q;
+}
+function frG(fr){
+  let g = '';
+  for (const b of (fr.b || [])) g += '<path d="'+frD(b.p, b.c)+'" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>';
+  const r = fr.r;
+  if (r && r.p.length > 1){
+    const P = r.p, e = P[P.length-1];
+    let k = P.length-2; while (k > 0 && Math.hypot(e[0]-P[k][0], e[1]-P[k][1]) < 14) k--;
+    const ux0 = e[0]-P[k][0], uy0 = e[1]-P[k][1], ul = Math.hypot(ux0, uy0) || 1, ux = ux0/ul, uy = uy0/ul;
+    const bx = e[0]-22*ux, by = e[1]-22*uy;
+    g += '<path d="'+frD(frTrim(P, 20), r.c)+'" fill="none" stroke="#111" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>';
+    g += '<path d="M'+e[0].toFixed(1)+' '+e[1].toFixed(1)+'L'+(bx-13*uy).toFixed(1)+' '+(by+13*ux).toFixed(1)+'L'+(bx+13*uy).toFixed(1)+' '+(by-13*ux).toFixed(1)+'Z" fill="#111"/>';
+    g += '<circle cx="'+P[0][0].toFixed(1)+'" cy="'+P[0][1].toFixed(1)+'" r="9" fill="#111"/>';
+  }
+  return g;
+}
+function tulipG(sh, br, dots, li, fr){
   const L = 56, t = sh.turn === null ? null : sh.turn*Math.PI/180;
   let g = '';
   if (sh.path) g += '<path d="'+sh.path+'" fill="none" stroke="'+(li?'#c4c8ce':'#fff')+'" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>';
+  if (fr){                         // 自由描画のコマは灰色の下絵＋描いた線だけ
+    g += frG(fr);
+    for (const d of (dots || [])) g += '<circle cx="'+d[0]+'" cy="'+d[1]+'" r="7" fill="#111"/>';
+    return g;
+  }
   for (const a of (br || [])){
     const r = a*Math.PI/180;
     g += '<line x1="0" y1="0" x2="'+(58*Math.sin(r)).toFixed(1)+'" y2="'+(-58*Math.cos(r)).toFixed(1)+'" stroke="#111" stroke-width="6" stroke-linecap="round"/>';
@@ -433,8 +500,8 @@ function tulipG(sh, br, dots, li){
   for (const d of (dots || [])) g += '<circle cx="'+d[0]+'" cy="'+d[1]+'" r="7" fill="#111"/>';
   return g;
 }
-function tulip(sh, br, dots, li){
-  return '<svg viewBox="-120 -74 240 148" role="img" aria-label="コマ図" data-l="'+(li?1:0)+'">'+tulipG(sh, br, dots, li)+'</svg>';
+function tulip(sh, br, dots, li, fr){
+  return '<svg viewBox="-120 -74 240 148" role="img" aria-label="コマ図" data-l="'+(li?1:0)+'">'+tulipG(sh, br, dots, li, fr)+'</svg>';
 }
 const SYM = [['pk','km標（ボルヌ）'],['village','町村名標'],['board','看板'],['church','教会'],['bridge','橋'],['sig','信号'],['gas','ガソリンスタンド'],['danger','危険'],['ice','凍結'],['narrow','狭い'],['ss','スタート旗'],['stop','STOP']];
 const SYMN = Object.fromEntries(SYM);
@@ -542,7 +609,7 @@ function komaRow(r, edit){
   }
   let h = '<tr class="k'+(inRS?'':' li')+(r.off?' off':'')+(r.k==='lm'?' klm':'')+(edit && V.sel===m.no?' hit':'')+'" id="r'+no+'">'
     + '<td class="dt">'+fmt(m.tot)+'</td><td class="dr">'+(inRS?fmt(r.rd):'—')+'</td><td class="dp">'+(r.off?'—':fmt(r.part))+'</td>'
-    + '<td class="dir">'+tulip(sh, S.br[m.no], S.dot[m.no], !inRS)+'<span class="kn">'+(r.off?'—':r.n)+'</span></td><td class="bar"></td>'
+    + '<td class="dir">'+tulip(sh, S.br[m.no], S.dot[m.no], !inRS, S.fr[m.no])+'<span class="kn">'+(r.off?'—':r.n)+'</span></td><td class="bar"></td>'
     + '<td class="inf"><div class="ic">'
     + ((r.k !== 'n' || S.cap) ? '<div class="tg">'+badge(r)+(S.cap ? '<span class="capb">CAP<b>'+cap+'</b></span>' : '')+'</div>' : '')
     + '<div class="mid">' + (sy.length ? '<div class="icons">'+sy.map(symSVG).join('')+'</div>' : '')
@@ -555,6 +622,7 @@ function komaRow(r, edit){
       + '<span>'+word(sh.turn)+(sh.turn===null?'':' '+Math.abs(Math.round(sh.turn))+'°')+'</span>'
       + (isFinite(m.lat) ? '<button type="button" data-go="'+no+'">地図で見る</button><a href="https://www.google.com/maps/search/?api=1&amp;query='+m.lat.toFixed(7)+','+m.lon.toFixed(7)+'" target="_blank" rel="noopener">Googleマップ</a><a href="https://maps.gsi.go.jp/#18/'+m.lat.toFixed(7)+'/'+m.lon.toFixed(7)+'/" target="_blank" rel="noopener">地理院地図</a>'
         + '<label><input type="checkbox" data-wp="'+no+'"'+(wp?' checked':'')+'>座標を載せる</label>' : '')
+      + (S.fr[m.no] ? '<button type="button" data-frx="'+no+'">自由描画を消す</button>' : '')
       + (typeof S.turn[m.no] === 'number' ? '<button type="button" data-rt="'+no+'">矢印を自動に戻す</button>' : '')
       + '<button type="button" data-sym="'+no+'" aria-expanded="'+(S.open===m.no)+'">記号を選ぶ'+(sy.length?'（'+sy.length+'）':'')+'</button>'
       + (m.added ? '<button type="button" data-del="'+no+'">このコマを削除</button>' : '<label><input type="checkbox" data-ex="'+no+'"'+(r.off?' checked':'')+'>このコマを除外</label>') + '</div></td></tr>';
@@ -669,10 +737,10 @@ function load(txt, name, sample){
   detach();
   if (S.T.length){ const p = S.T[0]; S.base.unshift({no:'000', t:p.t, tot:0, prt:0, lat:p.lat, lon:p.lon, hd:p.hd, v:0, fix:'1', start:true}); }
   S.key = 'rcrecce:' + S.name + ':' + (d.T[0] ? d.T[0].t : 0);
-  for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname']) S[x] = {};
+  for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname','fr']) S[x] = {};
   S.add = []; S.open = null; H.u = []; H.r = []; updUR();
   let got = false;
-  try { const v = JSON.parse(localStorage.getItem(S.key) || 'null'); if (v){ got = true; for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname']) S[x] = v[x] || {}; S.add = v.add || []; } } catch(e){}
+  try { const v = JSON.parse(localStorage.getItem(S.key) || 'null'); if (v){ got = true; for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname','fr']) S[x] = v[x] || {}; S.add = v.add || []; } } catch(e){}
   if (sample && !got){
     S.kind = {'000':'rss','001':'lm','003':'ct','004':'lm','005':'stop'};
     S.memo = {'000':'RSスタート','001':'km標 PK 12','002':'右へ','003':'日陰 凍結注意\n左カーブ奥','004':'教会の角','005':'STOP'};
@@ -687,7 +755,7 @@ function load(txt, name, sample){
 }
 function keep(){ try { localStorage.setItem(S.key, JSON.stringify(stateObj())); } catch(e){} if (SH.id && !SH.applying) schedulePush(); }
 const H = {u:[], r:[]};
-const snap = () => JSON.stringify({ex:S.ex, wp:S.wp, br:S.br, sym:S.sym, dot:S.dot, turn:S.turn, add:S.add, kind:S.kind, org:S.org});
+const snap = () => JSON.stringify({ex:S.ex, wp:S.wp, br:S.br, sym:S.sym, dot:S.dot, turn:S.turn, fr:S.fr, add:S.add, kind:S.kind, org:S.org});
 function updUR(){ $('bundo').disabled = !H.u.length; $('bredo').disabled = !H.r.length; }
 function push(){ H.u.push(snap()); if (H.u.length > 200) H.u.shift(); H.r = []; updUR(); }
 function restore(s){ Object.assign(S, JSON.parse(s)); rebuild(); keep(); draw(); updUR(); }
@@ -917,10 +985,12 @@ $('book').addEventListener('click', e => {
   }
   const dl = e.target.closest('[data-del]');
   if (dl){ push(); S.add = S.add.filter(a => a.no !== dl.dataset.del); rebuild(); keep(); draw(); return; }
+  const fx = e.target.closest('[data-frx]');
+  if (fx){ push(); delete S.fr[fx.dataset.frx]; keep(); draw(); return; }
   const rt = e.target.closest('[data-rt]');
   if (rt){ push(); delete S.turn[rt.dataset.rt]; keep(); draw(); return; }
   if (performance.now() < noClickUntil) return;
-  if (S.prev || S.view !== 'book') return;
+  if (S.prev || S.view !== 'book' || S.mode === 'fr') return;
   const sv = e.target.closest('td.dir svg');
   if (!sv) return;
   const ctm = sv.getScreenCTM();
@@ -1010,16 +1080,29 @@ $('badd').addEventListener('click', () => {
   V.add = !V.add;
   $('badd').setAttribute('aria-pressed', V.add ? 'true' : 'false');
 });
-for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', e => { S.mode = e.target.value; });
+for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', e => { S.mode = e.target.value; $('frline').hidden = $('frhint').hidden = S.mode !== 'fr'; });
 $('bundo').addEventListener('click', undo);
 $('bredo').addEventListener('click', redo);
 function svgPt(sv, e){ const c = sv.getScreenCTM(); if (!c) return null; const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(c.inverse()); }
+let fdraw = null;
+const frClamp = q => [Math.max(-116, Math.min(116, q.x)), Math.max(-70, Math.min(70, q.y))];
 $('book').addEventListener('pointerdown', e => {
   if (S.prev || S.view !== 'book') return;
   const sv = e.target.closest('td.dir svg');
   if (!sv) return;
   const no = sv.closest('tr').id.slice(1), m = S.M.find(x => x.no === no);
   if (!m) return;
+  if (S.mode === 'fr'){
+    const q = svgPt(sv, e); if (!q) return;
+    e.preventDefault();
+    const tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    tmp.setAttribute('fill', 'none'); tmp.setAttribute('stroke', '#1756c8'); tmp.setAttribute('stroke-width', '5'); tmp.setAttribute('stroke-linecap', 'round'); tmp.setAttribute('stroke-linejoin', 'round');
+    sv.appendChild(tmp);
+    fdraw = {sv, no, P:[frClamp(q)], tmp};
+    try { sv.setPointerCapture(e.pointerId); } catch(err){}
+    return;
+  }
+  if (S.mode !== 'br' || S.fr[no]) return;
   const sh = shape(m), p = svgPt(sv, e);
   if (sh.turn === null || !p) return;
   const t = sh.turn*Math.PI/180, s = Math.sin(t), c = Math.cos(t);
@@ -1032,14 +1115,54 @@ $('book').addEventListener('pointerdown', e => {
   try { sv.setPointerCapture(e.pointerId); } catch(err){}
 });
 $('book').addEventListener('pointermove', e => {
+  if (fdraw){
+    const q = svgPt(fdraw.sv, e); if (!q) return;
+    const c = frClamp(q), l = fdraw.P[fdraw.P.length-1];
+    if (Math.hypot(c[0]-l[0], c[1]-l[1]) >= 2){ fdraw.P.push(c); fdraw.tmp.setAttribute('d', frD(fdraw.P, 0)); }
+    return;
+  }
   if (!adrag) return;
   const p = svgPt(adrag.sv, e);
   if (!p || Math.hypot(p.x, p.y) < 8) return;
   S.turn[adrag.no] = Math.round(Math.atan2(p.x, -p.y)*180/Math.PI / 5) * 5;
   adrag.moved = true;
-  adrag.sv.innerHTML = tulipG(shape(adrag.m), S.br[adrag.no], S.dot[adrag.no], adrag.sv.dataset.l === '1');
+  adrag.sv.innerHTML = tulipG(shape(adrag.m), S.br[adrag.no], S.dot[adrag.no], adrag.sv.dataset.l === '1', S.fr[adrag.no]);
 });
+function frLen(P){ let l = 0; for (let i = 1; i < P.length; i++) l += Math.hypot(P[i][0]-P[i-1][0], P[i][1]-P[i-1][1]); return l; }
+function frEnd(){
+  const d = fdraw; fdraw = null;
+  noClickUntil = performance.now() + 350;
+  d.tmp.remove();
+  const P = d.P, no = d.no;
+  const cur = S.fr[no] ? JSON.parse(JSON.stringify(S.fr[no])) : {r:null, b:[]};
+  if (frLen(P) < 10){                       // タップ：近くの線を消す
+    const q = P[0];
+    const cand = [];
+    if (cur.r) cand.push({k:'r', d:frNear([cur.r.p], q).d});
+    cur.b.forEach((b, i) => cand.push({k:i, d:frNear([b.p], q).d}));
+    cand.sort((a, b) => a.d - b.d);
+    if (!cand.length || cand[0].d > 10) return;
+    push();
+    if (cand[0].k === 'r') cur.r = null; else cur.b.splice(cand[0].k, 1);
+  } else {
+    const c = +document.querySelector('input[name=frc]:checked').value;
+    let Q = frRdp(P, c ? 2.5 : 5).map(q => [Math.round(q[0]), Math.round(q[1])]);
+    push();
+    if (!S.fr[no]){ delete S.br[no]; delete S.dot[no]; delete S.turn[no]; }   // 自由描画に切り替えた時点で自動の図を消す
+    if (!cur.r) cur.r = {p:Q, c};
+    else {
+      const lines = [cur.r.p].concat(cur.b.map(b => b.p));
+      const s0 = frNear(lines, Q[0]), s1 = frNear(lines, Q[Q.length-1]);
+      if (s0.p && s0.d < 14) Q[0] = s0.p.map(Math.round);
+      if (s1.p && s1.d < 14 && Q.length > 2) Q[Q.length-1] = s1.p.map(Math.round);
+      cur.b.push({p:Q, c});
+    }
+  }
+  if (!cur.r && !cur.b.length) delete S.fr[no]; else S.fr[no] = cur;
+  keep(); draw();
+}
 function endDrag(){
+  if (fdraw){ frEnd(); return; }
   if (!adrag) return;
   const d = adrag; adrag = null;
   noClickUntil = performance.now() + 350;
@@ -1071,7 +1194,7 @@ $('bshare').addEventListener('click', shareNow);
 $('shl').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openShared(b.dataset.open); });
 $('book').addEventListener('focusout', () => setTimeout(() => { if (SH.deferred && !editing()){ const st = SH.deferred; SH.deferred = null; applyState(JSON.parse(st)); } }, 50));
 
-const STATE_KEYS = ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname','add'];
+const STATE_KEYS = ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname','fr','add'];
 function stateObj(){ const o = {}; for (const k of STATE_KEYS) o[k] = S[k]; return o; }
 const SYNC_URL = (typeof window.RB_SYNC_URL === 'string' ? window.RB_SYNC_URL : '');  // 同じフォルダの config.js で設定
 const SH = {url:'', key:'', who:'', on:false, id:null, rev:0, timer:null, writing:false, again:false, applying:false, deferred:null, list:[], err:'', poll:null, lpoll:null, busy:false};
