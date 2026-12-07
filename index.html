@@ -25,6 +25,7 @@ button.pri{background:var(--blue);color:#fff}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,label.file:focus-within{outline:3px solid color-mix(in srgb,var(--blue) 45%,transparent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<script src="config.js"></script>
 </head>
 <body>
 <style>
@@ -164,7 +165,7 @@ button:disabled{opacity:.4;cursor:default}
         <label class="chk"><input type="radio" name="mode" value="dot">黒丸（目標物の位置）</label></div>
       <div class="ur"><button id="bundo" type="button" disabled>元に戻す</button><button id="bredo" type="button" disabled>やり直す</button></div>
       <div class="addk"><label for="addkm">TOTAL</label><input id="addkm" type="number" step="0.001" min="0" inputmode="decimal" placeholder="1.250"><span>kmに</span><button id="baddk" type="button">コマを追加</button></div>
-      <p class="hint">各コマの「種別」で、セルフPC候補・注意・RSスタート・STOPを選びます。PARTを0にした地点は自動で「RSスタート」になります（違えば種別を変えてください）。RSはRSスタートからSTOPまでで、その間は灰色の地と太い帯になります。Ctrl+Z（Macは⌘Z）で戻り、Ctrl+Yでやり直します。矢印は先端をつまんで角度を変えられます。</p>
+      <p class="hint">各コマの「種別」で、セルフPC候補・注意・RSスタート・STOPを選びます。本体の赤ボタンで記録したRSスタート／フィニッシュには、自動で種別が付きます（違えば種別を変えてください）。RSはRSスタートからSTOPまでで、その間は灰色の地と太い帯になります。Ctrl+Z（Macは⌘Z）で戻り、Ctrl+Yでやり直します。矢印は先端をつまんで角度を変えられます。</p>
     </div>
     <div class="panel">
       <h2>コマ図の形</h2>
@@ -332,6 +333,8 @@ function parse(txt){
       }
     } else if (f[0] === 'M' && f.length >= 10){
       M.push({no:f[1], t:tms(f[2],f[3]), tot:+f[4]*1000, prt:+f[5]*1000, lat:f[6]===''?NaN:+f[6], lon:f[7]===''?NaN:+f[7], hd:+f[8], v:+f[9], fix:f[10]});
+    } else if (f[0] === 'RS' && f.length >= 11 && (f[1] === 'S' || f[1] === 'F')){
+      M.push({no:f[1] + f[2], t:tms(f[3],f[4]), tot:+f[5]*1000, prt:+f[6]*1000, lat:f[7]===''?NaN:+f[7], lon:f[8]===''?NaN:+f[8], hd:+f[9], v:+f[10], fix:f[11], defKind:f[1] === 'S' ? 'rss' : 'stop', rsmark:f[1]});
     } else if (f[0] === 'X' && f[1]){
       for (let i = M.length-1; i >= 0; i--) if (M[i].no === f[1]) { M.splice(i,1); break; }
     }
@@ -547,7 +550,7 @@ function komaRow(r, edit){
     + (wp ? '<div class="wp">'+ddm(m.lat,'N','S',2)+' '+ddm(m.lon,'E','W',3)+'</div>' : '')
     + '</div></td><td class="og">'+og+'</td></tr>';
   if (edit){
-    h += '<tr class="tool"><td colspan="7"><div class="tl"><span>'+(m.start?'<b>ログ開始</b>':m.added?'<b>追加コマ</b>':m.preset?'<b>PART 0</b>':'No.<b>'+no+'</b>')+'</span><span>'+clock(m.t)+' ・ '+Math.round(m.v)+' km/h'+(m.fix==='0'?' ・ 測位なし':'')+'</span>'
+    h += '<tr class="tool"><td colspan="7"><div class="tl"><span>'+(m.start?'<b>ログ開始</b>':m.added?'<b>追加コマ</b>':m.rsmark?'<b>'+(m.rsmark==='S'?'RSスタート（赤ボタン）':'フィニッシュ（赤ボタン）')+'</b>':'No.<b>'+no+'</b>')+'</span><span>'+clock(m.t)+' ・ '+Math.round(m.v)+' km/h'+(m.fix==='0'?' ・ 測位なし':'')+'</span>'
       + '<label>種別 <select data-kind="'+no+'">'+KINDS.map(([v, l]) => '<option value="'+v+'"'+(r.k===v?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'
       + '<span>'+word(sh.turn)+(sh.turn===null?'':' '+Math.abs(Math.round(sh.turn))+'°')+'</span>'
       + (isFinite(m.lat) ? '<button type="button" data-go="'+no+'">地図で見る</button><a href="https://www.google.com/maps/search/?api=1&amp;query='+m.lat.toFixed(7)+','+m.lon.toFixed(7)+'" target="_blank" rel="noopener">Googleマップ</a><a href="https://maps.gsi.go.jp/#18/'+m.lat.toFixed(7)+'/'+m.lon.toFixed(7)+'/" target="_blank" rel="noopener">地理院地図</a>'
@@ -587,7 +590,7 @@ function segments(D){
 }
 
 function listHTML(D){
-  if (!D.RS.length) return '<div class="lst"><p class="none">RSがまだありません。RSのスタート地点のコマで、種別を「RSスタート」にしてください（PARTを0にした地点は自動でRSスタートになります）。</p></div>';
+  if (!D.RS.length) return '<div class="lst"><p class="none">RSがまだありません。RSのスタート地点のコマで、種別を「RSスタート」にしてください（本体の赤ボタンで記録した地点には自動で付きます）。</p></div>';
   const d3 = m => (m / 1000).toFixed(3);
   let h = '<div class="lst">';
   for (const g of D.RS){
@@ -616,7 +619,7 @@ function listHTML(D){
 
 function drawSide(D){
   const el = $('rsinfo');
-  if (!D.RS.length){ el.innerHTML = '<p class="hint" style="margin:0">RSがまだありません。RSのスタートのコマで種別を「RSスタート」、終わりのコマで「STOP」にしてください。</p>'; return; }
+  if (!D.RS.length){ el.innerHTML = '<p class="hint" style="margin:0">RSがまだありません。RSのスタートのコマで種別を「RSスタート」、終わりのコマで「STOP」にしてください（本体の赤ボタンで記録した地点には自動で付きます）。</p>'; return; }
   el.innerHTML = D.RS.map(g => '<div class="rsi"><div class="t"><b>'+esc(rsLabel(g))+' '+esc(S.rsname[g.no] || '')+'</b><button type="button" data-gors="'+esc(g.no)+'">表示</button></div>'
     + '<div class="f">自分 <b class="num">'+km(g.len)+' km</b> ・ セルフPC <b class="num">'+g.spc.length+'</b>（候補 '+g.lm.length+'） ・ 係数 '+(g.k ? '<b class="num ok">'+g.k.toFixed(4)+'</b>' : '未入力')+'</div>'
     + (g.warn.length ? '<ul>'+g.warn.map(w => '<li class="'+w[0]+'">'+esc(w[1])+'</li>').join('')+'</ul>' : '')+'</div>').join('');
@@ -665,12 +668,6 @@ function load(txt, name, sample){
   if (!sample) idbSet('last', {name, raw:txt});
   detach();
   if (S.T.length){ const p = S.T[0]; S.base.unshift({no:'000', t:p.t, tot:0, prt:0, lat:p.lat, lon:p.lon, hd:p.hd, v:0, fix:'1', start:true}); }
-  let k = 0;
-  for (const p of d.P){
-    const near = S.base.filter(m => !m.start && Math.abs(m.tot - p.tot) < 15);
-    if (near.length){ near[0].defKind = 'rss'; continue; }
-    S.base.push({no:'P' + pad(++k, 2), t:p.t, tot:p.tot, prt:0, lat:p.lat, lon:p.lon, hd:p.hd, v:p.v, fix:'1', preset:true, defKind:'rss'});
-  }
   S.key = 'rcrecce:' + S.name + ':' + (d.T[0] ? d.T[0].t : 0);
   for (const x of ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname']) S[x] = {};
   S.add = []; S.open = null; H.u = []; H.r = []; updUR();
@@ -1076,7 +1073,7 @@ $('book').addEventListener('focusout', () => setTimeout(() => { if (SH.deferred 
 
 const STATE_KEYS = ['ex','memo','wp','br','sym','dot','turn','kind','org','rsn','rsname','add'];
 function stateObj(){ const o = {}; for (const k of STATE_KEYS) o[k] = S[k]; return o; }
-const SYNC_URL = 'https://script.google.com/macros/s/AKfycbw9y4BNV6HZri0oMymfk0Y5CEollibC7FZAwxODKkRYd74bBhR8-VyDtwYJUIgEo8VQ/exec';  // ← Apps Script のウェブアプリURLをここに貼ると、クルーは入力不要になります
+const SYNC_URL = (typeof window.RB_SYNC_URL === 'string' ? window.RB_SYNC_URL : '');  // 同じフォルダの config.js で設定
 const SH = {url:'', key:'', who:'', on:false, id:null, rev:0, timer:null, writing:false, again:false, applying:false, deferred:null, list:[], err:'', poll:null, lpoll:null, busy:false};
 try { const c = JSON.parse(localStorage.getItem('rcsync') || 'null'); if (c){ SH.url = c.url || ''; SH.key = c.key || ''; SH.who = c.who || ''; } } catch(e){}
 if (!SH.url) SH.url = SYNC_URL;
