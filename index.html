@@ -208,7 +208,9 @@ button:disabled{opacity:.4;cursor:default}
         <button id="blist" type="button" hidden>一覧と入力シートを保存</button>
         <button id="bcsv" type="button" hidden>CSVを保存</button>
         <button id="bkml" type="button" hidden>地図用KMLを保存</button>
+        <button id="bmonte" type="button" hidden>Monte Special用CSVを保存</button>
       </div>
+      <p class="hint">Monte Special用CSVは、セルフPC（主催者距離を入れた候補）を本体の入力形式で書き出します。<a href="monte-send/">Monte Special 送信ページ</a>で読み込み、スタートのAVEとオフィシャルPCを足して本体に送ります。</p>
       <label class="chk" for="lion" style="font-size:14px;margin-top:10px"><input id="lion" type="checkbox">リエゾン区間のコマも印刷する</label>
       <p class="hint" id="msg">印刷用ページはブラウザで開いて印刷できます（A4・6コマ/ページ、RSごとに改ページ）。</p>
     </div>
@@ -844,6 +846,22 @@ function csv(){
   }).join('\n') + '\n';
 }
 
+// Monte Special 送信ページ用CSV（RS,DIST_M,AVE,NOTE）。
+// RSごとにスタートの行（AVEは空欄＝送信ページで入れる）と、セルフPC（主催者距離、AVE「--」）を出す。
+// オフィシャルPCとスタートのAVEはロードブック・タイムカードで決まるので、送信ページで足す。
+function monteCsv(){
+  const q = v => /[",;\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+  const D = rows();
+  let out = 'RS,DIST_M,AVE,NOTE\n';
+  for (const g of D.RS){
+    const n = rsNum(g);
+    out += n + ',0,,' + q((S.rsname[g.no] || rsLabel(g)).trim()) + '\n';
+    g.spc.map(r => ({r, d: Math.round(r.org)})).sort((a, b) => a.d - b.d)
+      .forEach(x => { out += n + ',' + x.d + ',--,' + q((S.memo[x.r.m.no] || '').trim() || ('コマ' + x.r.n)) + '\n'; });
+  }
+  return out;
+}
+
 function printable(){
   const D = rows(), per = 6, segs = segments(D);
   const css = '@page{size:A4;margin:8mm}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' + SHEETCSS + 'table.rb{min-width:0}.k td{height:36mm}.ic{height:36mm}.dir svg{height:35mm}tr{page-break-inside:avoid}.pg{break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}.pgn{font:10px Arial,sans-serif;text-align:right;margin-top:2mm}';
@@ -1204,6 +1222,7 @@ $('bcsv').addEventListener('click', () => save(base()+'_recce.csv', '﻿'+csv(),
 $('bprint').addEventListener('click', () => save(base()+'_recce_note.html', printable(), 'text/html'));
 $('blist').addEventListener('click', () => save(base()+'_input_sheet.html', printList(), 'text/html'));
 $('bkml').addEventListener('click', () => save(base()+'_recce.kml', kml(), 'application/vnd.google-earth.kml+xml'));
+$('bmonte').addEventListener('click', () => save(base()+'_monte.csv', '\uFEFF'+monteCsv(), 'text/csv'));
 $('bjson').addEventListener('click', () => {
   if (S.sample){ $('msg').textContent = 'サンプルは保存できません。ログを開いてください。'; return; }
   save(base()+'_share.json', JSON.stringify({app:'ARM Recce Editor', v:1, name:S.name, log:S.raw, state:stateObj()}), 'application/json');
@@ -1390,12 +1409,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && SH
 shStatus();
 if (SH.url && SH.key) connect();
 
-if (!(window.claude && window.claude.use)) for (const id of ['bprint','blist','bcsv','bkml']) $(id).hidden = false;
+if (!(window.claude && window.claude.use)) for (const id of ['bprint','blist','bcsv','bkml','bmonte']) $(id).hidden = false;
 if (window.claude && window.claude.use){
   window.claude.use('downloads').then(d => {
     if (!d) return;
     dlc = d;
-    for (const id of ['bprint','blist','bcsv','bkml']) $(id).hidden = false;
+    for (const id of ['bprint','blist','bcsv','bkml','bmonte']) $(id).hidden = false;
   }).catch(() => {});
 }
 }
