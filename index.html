@@ -210,6 +210,7 @@ button:disabled{opacity:.4;cursor:default}
         <button id="bkml" type="button" hidden>地図用KMLを保存</button>
         <button id="bmonte" type="button" hidden>Monte Special用CSVを保存</button>
       </div>
+      <label class="chk" for="mest" style="font-size:14px;margin-top:10px"><input id="mest" type="checkbox">Monte Special用CSVに、主催者距離が未入力のセルフPC候補も推定距離で出す（メモに「推定」と付きます）</label>
       <p class="hint">Monte Special用CSVは、セルフPC（主催者距離を入れた候補）を本体の入力形式で書き出します。<a href="monte-send/">Monte Special 送信ページ</a>で読み込み、スタートのAVEとオフィシャルPCを足して本体に送ります。</p>
       <label class="chk" for="lion" style="font-size:14px;margin-top:10px"><input id="lion" type="checkbox">リエゾン区間のコマも印刷する</label>
       <p class="hint" id="msg">印刷用ページはブラウザで開いて印刷できます（A4・6コマ/ページ、RSごとに改ページ）。</p>
@@ -849,17 +850,24 @@ function csv(){
 // Monte Special 送信ページ用CSV（RS,DIST_M,AVE,NOTE）。
 // RSごとにスタートの行（AVEは空欄＝送信ページで入れる）と、セルフPC（主催者距離、AVE「--」）を出す。
 // オフィシャルPCとスタートのAVEはロードブック・タイムカードで決まるので、送信ページで足す。
-function monteCsv(){
+function monteCsv(est){
   const q = v => /[",;\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
   const D = rows();
-  let out = 'RS,DIST_M,AVE,NOTE\n';
+  let out = 'RS,DIST_M,AVE,NOTE\n', pc = 0, ne = 0, miss = 0;
   for (const g of D.RS){
     const n = rsNum(g);
     out += n + ',0,,' + q((S.rsname[g.no] || rsLabel(g)).trim()) + '\n';
-    g.spc.map(r => ({r, d: Math.round(r.org)})).sort((a, b) => a.d - b.d)
-      .forEach(x => { out += n + ',' + x.d + ',--,' + q((S.memo[x.r.m.no] || '').trim() || ('コマ' + x.r.n)) + '\n'; });
+    const L = [];
+    for (const r of g.lm){
+      const memo = (S.memo[r.m.no] || '').trim() || ('コマ' + r.n);
+      if (r.org > 0) L.push({d: Math.round(r.org), t: memo});
+      else if (!(r.rd > 0)) continue;
+      else if (est){ const k = r.conv !== null; L.push({d: Math.round(k ? r.conv : r.rd), t: memo + (k ? '（推定）' : '（推定・自分の距離）')}); ne++; }
+      else miss++;
+    }
+    L.sort((a, b) => a.d - b.d).forEach(x => { if (x.d > 0 && x.d <= 65534){ out += n + ',' + x.d + ',--,' + q(x.t) + '\n'; pc++; } });
   }
-  return out;
+  return {csv: out, rs: D.RS.length, pc, ne, miss};
 }
 
 function printable(){
@@ -1222,7 +1230,16 @@ $('bcsv').addEventListener('click', () => save(base()+'_recce.csv', '﻿'+csv(),
 $('bprint').addEventListener('click', () => save(base()+'_recce_note.html', printable(), 'text/html'));
 $('blist').addEventListener('click', () => save(base()+'_input_sheet.html', printList(), 'text/html'));
 $('bkml').addEventListener('click', () => save(base()+'_recce.kml', kml(), 'application/vnd.google-earth.kml+xml'));
-$('bmonte').addEventListener('click', () => save(base()+'_monte.csv', '\uFEFF'+monteCsv(), 'text/csv'));
+$('bmonte').addEventListener('click', async () => {
+  const m = monteCsv($('mest').checked), err = t => { $('msg').innerHTML = '<span class="err">' + t + '</span>'; };
+  if (!m.rs) return err('RSがありません。RSのスタートのコマで種別を「RSスタート」にしてください。');
+  if (!m.pc) return err(m.miss ? 'セルフPC候補 ' + m.miss + ' 個に主催者距離が入っていません。主催者距離を入れるか、「推定距離で出す」にチェックを入れてください。' : 'セルフPC候補がありません。コマの種別を「セルフPC候補」にしてください。');
+  await save(base()+'_monte.csv', '\uFEFF'+m.csv, 'text/csv');
+  const note = [];
+  if (m.ne) note.push('推定距離のPC ' + m.ne + ' 個（メモに「推定」）');
+  if (m.miss) note.push('主催者距離が未入力で出さなかった候補 ' + m.miss + ' 個');
+  if (note.length) $('msg').textContent += '　' + note.join('、') + '。';
+});
 $('bjson').addEventListener('click', () => {
   if (S.sample){ $('msg').textContent = 'サンプルは保存できません。ログを開いてください。'; return; }
   save(base()+'_share.json', JSON.stringify({app:'ARM Recce Editor', v:1, name:S.name, log:S.raw, state:stateObj()}), 'application/json');
