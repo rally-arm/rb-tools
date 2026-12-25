@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARM コマ図ピッカー（試作）</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--blue:#0b4ea2;--ink:#17202b;--sub:#55616f;--line:#d5dbe2;--bg:#f3f5f8}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:grid;grid-template-columns:minmax(0,1fr) 380px;font:15px/1.6 "Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;color:var(--ink);background:var(--bg)}
+#map{height:100vh;cursor:crosshair}
+aside{height:100vh;overflow:auto;padding:16px;background:#fff;border-left:1px solid var(--line)}
+h1{font-size:18px;margin:0 0 10px;color:var(--blue)}
+form{display:flex;gap:6px}
+input[type=text]{flex:1;min-width:0;padding:8px;border:1px solid #98a4b1;border-radius:4px;font:inherit}
+button{padding:8px 12px;border:1px solid var(--blue);border-radius:4px;background:#fff;color:var(--blue);font:inherit;cursor:pointer}
+button.p{background:var(--blue);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #f2a900;outline-offset:1px}
+#msg{min-height:50px;margin:10px 0;padding:10px;background:#e8f0fa;border-radius:4px}
+#msg.err{background:#fdeaea;color:#8f1414}
+#view{border:1px solid var(--line);border-radius:4px;aspect-ratio:1;background:#fff}
+#view svg{width:100%;height:100%;display:block}
+#view .port,#view .hit{cursor:pointer}
+#view .hit:hover{stroke:#c0392b;stroke-opacity:.3}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+label.s{display:grid;grid-template-columns:104px 1fr 56px;gap:8px;align-items:center;margin:4px 0}
+label.s output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%}
+label.c{display:block;margin:3px 0}
+.info,.note{color:var(--sub);font-size:13px}
+.info{margin:8px 0;font-variant-numeric:tabular-nums}
+a{color:var(--blue)}
+@media(max-width:800px){body{display:block}#map{height:50vh}aside{height:auto;border-left:0}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="地図"></div>
+<aside>
+<h1>ARM コマ図ピッカー（試作）</h1>
+<form id="go"><input type="text" id="q" aria-label="座標またはGoogle MapのURL" placeholder="座標 か Google MapのURL"><button>移動</button></form>
+<div id="msg" role="status">地図を拡大して、交差点をクリックしてください。</div>
+<div id="view"></div>
+<div class="info" id="info"></div>
+<div class="row">
+<button id="swap" disabled>進入と脱出を入れ替え</button>
+<button id="reset" disabled>選び直す</button>
+<button id="unhide" disabled>消した道を戻す</button>
+</div>
+<label class="s">切り取る半径<input type="range" id="rad" min="20" max="150" step="5" value="50"><output id="radO"></output></label>
+<label class="s">形の簡略化<input type="range" id="tol" min="0" max="15" step="1" value="3"><output id="tolO"></output></label>
+<label class="c"><input type="checkbox" id="fTrack" checked> 農道・林道</label>
+<label class="c"><input type="checkbox" id="fServ" checked> 敷地内・通路などの細道</label>
+<label class="c"><input type="checkbox" id="fPath"> 歩道・自転車道・山道</label>
+<label class="c"><input type="checkbox" id="fDash" checked> 未舗装を破線にする</label>
+<label class="c"><input type="checkbox" id="fAll"> つながっていない道も描く（立体交差など）</label>
+<div class="row">
+<button class="p" id="svg" disabled>SVG保存</button>
+<button class="p" id="png" disabled>PNG保存</button>
+<button id="gj" disabled>GeoJSON保存</button>
+</div>
+<p class="note">道路データ：© OpenStreetMap contributors（ODbL）。コマ図を配布・公開するときは、この表記を冊子のどこかに入れてください。</p>
+</aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const FETCH_R=200, SNAP=40;
+const SERVERS=["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+const PATHS=/^(footway|path|cycleway|steps|pedestrian|bridleway|corridor|platform)$/;
+const IGNORE=/^(proposed|construction|razed|abandoned|elevator|bus_stop|rest_area|services)$/;
+const MAIN=/^(motorway|trunk|primary|secondary|tertiary)/;
+const UNPAVED=/^(unpaved|gravel|fine_gravel|compacted|dirt|earth|ground|grass|sand|mud|pebblestone|rock|clay)/;
+
+/* ---------- 地図 ---------- */
+const map=L.map("map").setView([36.0835,140.0764],15);
+const gsi=(id,ext,z)=>L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.${ext}`,{maxNativeZoom:z,maxZoom:20,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>'});
+const base={"地理院 淡色（日本）":gsi("pale","png",18),"地理院 標準（日本）":gsi("std","png",18),"地理院 航空写真（日本）":gsi("seamlessphoto","jpg",18),
+"OpenStreetMap（世界）":L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxNativeZoom:19,maxZoom:20,attribution:"© OpenStreetMap contributors"})};
+base["地理院 淡色（日本）"].addTo(map);
+L.control.layers(base,null,{collapsed:false}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+
+/* ---------- 状態 ---------- */
+let raw=null, click=null, G=null, sel={in:null,out:null}, hidden=new Set(), seq=0;
+function msg(t,err){$("msg").textContent=t;$("msg").className=err?"err":"";}
+
+/* 緯度経度 <-> クリック点を原点とするメートル座標 */
+const M=111320;
+const toXY=(la,lo)=>[(lo-click.lng)*M*Math.cos(click.lat*Math.PI/180),(la-click.lat)*M];
+const toLL=(x,y)=>[click.lat+y/M,click.lng+x/(M*Math.cos(click.lat*Math.PI/180))];
+
+async function load(lat,lng){
+  const q=`[out:json][timeout:15];way(around:${FETCH_R},${lat.toFixed(6)},${lng.toFixed(6)})[highway];out geom;`;
+  let last;
+  for(const s of SERVERS){
+    const ac=new AbortController(), t=setTimeout(()=>ac.abort(),17000);
+    try{
+      const r=await fetch(s,{method:"POST",body:new URLSearchParams({data:q}),signal:ac.signal});
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      const j=await r.json();
+      if(j.remark&&!j.elements.length) throw new Error(j.remark);
+      return j.elements;
+    }catch(e){last=e;}finally{clearTimeout(t);}
+  }
+  throw last;
+}
+async function pick(lat,lng){
+  const my=++seq;
+  raw=null;G=null;click={lat,lng};sel={in:null,out:null};hidden.clear();draw();
+  msg("道路データを取得しています…");
+  try{
+    const els=await load(lat,lng);
+    if(my!==seq) return;
+    raw=els;rebuild();
+  }catch(e){
+    if(my===seq) msg("道路データを取得できませんでした（"+e.message+"）。サーバーが混んでいることがあります。少し待って、もう一度クリックしてください。",true);
+  }
+}
+map.on("click",e=>pick(e.latlng.lat,e.latlng.lng));
+
+/* ---------- 道路網の組み立て ---------- */
+function build(){
+  const R=+$("rad").value, node=new Map(), edges=[], seen=new Set();
+  for(const w of raw){
+    const t=w.tags||{}, h=t.highway||"";
+    if(!w.geometry||!w.nodes||IGNORE.test(h)||t.area==="yes") continue;
+    if(PATHS.test(h)&&!$("fPath").checked) continue;
+    if(h==="track"&&!$("fTrack").checked) continue;
+    if(h==="service"&&!$("fServ").checked) continue;
+    let ow=0;
+    if(/^(yes|true|1)$/.test(t.oneway)||((t.junction==="roundabout"||h==="motorway")&&t.oneway!=="no")) ow=1;
+    if(t.oneway==="-1") ow=-1;
+    const up=t.surface?UNPAVED.test(t.surface):(h==="track"&&t.tracktype!=="grade1");
+    for(let i=0;i<w.nodes.length;i++){
+      const g=w.geometry[i];
+      if(g&&!node.has(w.nodes[i])) node.set(w.nodes[i],toXY(g.lat,g.lon));
+      if(!i||!g||!w.geometry[i-1]) continue;
+      const a=w.nodes[i-1], b=w.nodes[i], k=a<b?a+"_"+b:b+"_"+a;
+      if(a===b||seen.has(k)) continue;
+      seen.add(k);
+      edges.push({key:k,a,b,ow,h,main:MAIN.test(h),up,name:t.ref||t.name||""});
+    }
+  }
+  if(!edges.length) return null;
+  /* 中心：近くの分岐点。なければ道の上の最寄り点 */
+  const deg=new Map();
+  for(const e of edges) for(const n of [e.a,e.b]) deg.set(n,(deg.get(n)||0)+1);
+  let c=null,best=SNAP;
+  for(const [n,d] of deg){ if(d<3) continue; const p=node.get(n), l=Math.hypot(...p); if(l<best){best=l;c=n;} }
+  const junction=c!==null;
+  if(!junction){
+    let bd=SNAP,hit=null;
+    for(const e of edges){
+      const p=node.get(e.a),q=node.get(e.b),dx=q[0]-p[0],dy=q[1]-p[1],LL=dx*dx+dy*dy||1e-9;
+      const t=Math.max(0,Math.min(1,-(p[0]*dx+p[1]*dy)/LL)), x=p[0]+t*dx,y=p[1]+t*dy,d=Math.hypot(x,y);
+      if(d<bd){bd=d;hit={e,x,y,t};}
+    }
+    if(!hit) return null;
+    if(hit.t<=0) c=hit.e.a; else if(hit.t>=1) c=hit.e.b;
+    else{ c="C";node.set(c,[hit.x,hit.y]);const e=hit.e;edges.splice(edges.indexOf(e),1,{...e,key:e.key+"/1",b:c},{...e,key:e.key+"/2",a:c}); }
+  }
+  const C=node.get(c);
+  /* 円で切り取り、円との交点を「口」にする */
+  const P=new Map(), ports=new Map(), E=[];
+  for(const e of edges){
+    const p=node.get(e.a),q=node.get(e.b), px=p[0]-C[0],py=p[1]-C[1],dx=q[0]-p[0],dy=q[1]-p[1];
+    const A=dx*dx+dy*dy; if(A<1e-6){P.set(e.a,[px,py]);P.set(e.b,[px+dx,py+dy]);E.push({...e});continue;}
+    const B=px*dx+py*dy, D=B*B-A*(px*px+py*py-R*R);
+    if(D<=0) continue;
+    const s=Math.sqrt(D), t0=Math.max(0,(-B-s)/A), t1=Math.min(1,(-B+s)/A);
+    if(t1-t0<1e-6) continue;
+    let a=e.a,b=e.b;
+    if(t0>0){a=e.key+":s";ports.set(a,1);}
+    if(t1<1){b=e.key+":e";ports.set(b,1);}
+    P.set(a,[px+t0*dx,py+t0*dy]);P.set(b,[px+t1*dx,py+t1*dy]);
+    E.push({...e,a,b});
+  }
+  const adj=new Map(), link=(n,i)=>{if(!adj.has(n))adj.set(n,[]);adj.get(n).push(i);};
+  E.forEach((e,i)=>{link(e.a,i);link(e.b,i);});
+  const comp=new Set([c]), st=[c];
+  while(st.length){const n=st.pop();for(const i of adj.get(n)||[]){const m=E[i].a===n?E[i].b:E[i].a;if(!comp.has(m)){comp.add(m);st.push(m);}}}
+  const style=e=>e.main+"|"+e.up;
+  const isEnd=n=>{const a=adj.get(n);return n===c||ports.has(n)||a.length!==2||style(E[a[0]])!==style(E[a[1]]);};
+  /* 分岐から分岐までを1本の線にまとめる */
+  const used=new Set(), chains=[];
+  const walk=(n0,i0)=>{
+    const ids=[n0];let n=n0,i=i0,f=true,b=true,keys=[];
+    for(;;){
+      used.add(i);const e=E[i],fw=e.a===n;keys.push(e.key);
+      if(e.ow===(fw?-1:1)) f=false;
+      if(e.ow===(fw?1:-1)) b=false;
+      n=fw?e.b:e.a;ids.push(n);
+      if(n===n0||isEnd(n)) break;
+      const nx=adj.get(n).find(k=>!used.has(k));
+      if(nx===undefined) break;
+      i=nx;
+    }
+    const pts=ids.map(k=>P.get(k));let len=0;
+    for(let k=1;k<pts.length;k++) len+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
+    const e=E[i0];
+    chains.push({s:n0,e:n,pts,len,f,b,main:e.main,up:e.up,h:e.h,name:e.name,keys,on:comp.has(n0)});
+  };
+  for(const n of adj.keys()) if(isEnd(n)) for(const i of adj.get(n)) if(!used.has(i)) walk(n,i);
+  E.forEach((e,i)=>{if(!used.has(i)) walk(e.a,i);});
+  const plist=[...ports.keys()].filter(n=>comp.has(n)).map(n=>{const p=P.get(n);return{id:n,p,az:(Math.atan2(p[0],p[1])*180/Math.PI+360)%360};}).sort((a,b)=>a.az-b.az);
+  plist.forEach((p,i)=>p.no=i+1);
+  return{R,C,chains,ports:plist,junction};
+}
+const isHidden=ch=>ch.keys.some(k=>hidden.has(k));
+const visible=ch=>!isHidden(ch)&&(ch.on||$("fAll").checked);
+const angDiff=(a,b)=>Math.abs((a-b+540)%360-180);
+function rebuild(){
+  if(!raw) return;
+  G=build();
+  if(!G){draw();msg("クリックした場所の近くに道が見つかりません。道の上をクリックするか、下の「農道・林道」「歩道…」を有効にしてください。",true);return;}
+  /* 半径などを変えても、同じ方角の道を選んだままにする */
+  const find=(az,not)=>{if(az===null)return null;const c=G.ports.filter(p=>p.id!==not).sort((x,y)=>angDiff(x.az,az)-angDiff(y.az,az))[0];return c&&angDiff(c.az,az)<35?c:null;};
+  const i=find(sel.in), o=i&&find(sel.out,i.id);
+  sel={in:i?i.az:null,out:o?o.az:null};
+  draw();
+}
+const portAt=az=>az===null||!G?null:G.ports.find(p=>p.az===az)||null;
+
+/* ---------- 進入から脱出までの経路 ---------- */
+function route(a,b,free){
+  const dist=new Map([[a,0]]),prev=new Map(),done=new Set();
+  for(;;){
+    let n=null,d=Infinity;
+    for(const [k,v] of dist) if(!done.has(k)&&v<d){d=v;n=k;}
+    if(n===null) return null;
+    if(n===b) break;
+    done.add(n);
+    for(const ch of G.chains){
+      if(!ch.on||isHidden(ch)) continue;
+      const step=(from,to,ok,rev)=>{if(from!==n||!(ok||free))return;const nd=d+ch.len;if(nd<(dist.get(to)??Infinity)){dist.set(to,nd);prev.set(to,{n,ch,rev});}};
+      step(ch.s,ch.e,ch.f,false);step(ch.e,ch.s,ch.b,true);
+    }
+  }
+  const r=[];for(let n=b;n!==a;){const p=prev.get(n);r.unshift(p);n=p.n;}
+  return r;
+}
+
+/* ---------- 図 ---------- */
+function simplify(pts,tol){
+  if(tol<=0||pts.length<3) return pts;
+  let k=0,m=-1;const a=pts[0],b=pts[pts.length-1],dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;
+  for(let i=1;i<pts.length-1;i++){
+    const t=L?Math.max(0,Math.min(1,((pts[i][0]-a[0])*dx+(pts[i][1]-a[1])*dy)/L)):0;
+    const d=Math.hypot(pts[i][0]-a[0]-t*dx,pts[i][1]-a[1]-t*dy);
+    if(d>m){m=d;k=i;}
+  }
+  return m<=tol?[a,b]:simplify(pts.slice(0,k+1),tol).slice(0,-1).concat(simplify(pts.slice(k),tol));
+}
+function trimEnd(pts,len){
+  const r=pts.slice();
+  while(r.length>1){
+    const a=r[r.length-2],b=r[r.length-1],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(l>len){const t=(l-len)/l;r[r.length-1]=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];return r;}
+    len-=l;r.pop();
+  }
+  return r;
+}
+function figure(){
+  const i=portAt(sel.in),o=portAt(sel.out),tol=+$("tol").value;
+  const rot=i?-Math.PI/2-Math.atan2(i.p[1],i.p[0]):0,cs=Math.cos(rot),sn=Math.sin(rot),k=118/G.R;
+  const T=p=>[150+k*(p[0]*cs-p[1]*sn),150-k*(p[0]*sn+p[1]*cs)];
+  const d=q=>"M"+q.map(p=>p[0].toFixed(1)+" "+p[1].toFixed(1)).join("L");
+  let r=null,free=false;
+  if(i&&o){r=route(i.id,o.id,false);if(!r){r=route(i.id,o.id,true);free=!!r;}}
+  const on=new Set((r||[]).map(x=>x.ch));
+  let side="",hits="";
+  G.chains.forEach((ch,n)=>{
+    if(!visible(ch)) return;
+    const path=d(simplify(ch.pts,tol).map(T));
+    if(on.has(ch)) return;
+    side+=`<path d="${path}" stroke-width="${ch.main?6:4}"${ch.up&&$("fDash").checked?' stroke-dasharray="9 7" stroke-linecap="butt"':""}/>`;
+    hits+=`<path class="hit" data-c="${n}" d="${path}"/>`;
+  });
+  let main="",cap=null;
+  if(r){
+    let pts=[];
+    for(const x of r){let q=simplify(x.ch.pts,tol).map(T);if(x.rev)q=q.slice().reverse();pts=pts.concat(pts.length?q.slice(1):q);}
+    const tip=pts[pts.length-1],body=trimEnd(pts,20),e=body[body.length-1],l=Math.hypot(tip[0]-e[0],tip[1]-e[1])||1,nx=-(tip[1]-e[1])/l*11,ny=(tip[0]-e[0])/l*11;
+    main=(body.length>1?`<path d="${d(body)}" stroke-width="9"/>`:"")
+      +`<path d="M${tip[0].toFixed(1)} ${tip[1].toFixed(1)}L${(e[0]+nx).toFixed(1)} ${(e[1]+ny).toFixed(1)}L${(e[0]-nx).toFixed(1)} ${(e[1]-ny).toFixed(1)}Z" fill="#000" stroke="none"/>`
+      +`<circle cx="${pts[0][0].toFixed(1)}" cy="${pts[0][1].toFixed(1)}" r="10" fill="#000" stroke="none"/>`;
+    const lastCh=r[r.length-1],fp=lastCh.rev?lastCh.ch.pts.slice().reverse():lastCh.ch.pts,t=fp[fp.length-1],bk=trimEnd(fp,Math.min(15,lastCh.ch.len*.9)),z=bk[bk.length-1];
+    cap=(Math.atan2(t[0]-z[0],t[1]-z[1])*180/Math.PI+360)%360;
+  }
+  const art=`<g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">${side}${main}</g>`;
+  return{art,hits,T,r,free,cap,on};
+}
+const wrap=(inner,extra="")=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"${extra}>${inner}</svg>`;
+function draw(){
+  $("radO").textContent=$("rad").value+" m";$("tolO").textContent=$("tol").value+" m";
+  layer.clearLayers();$("view").innerHTML="";$("info").textContent="";
+  $("reset").disabled=!G||sel.in===null;$("unhide").disabled=!hidden.size;
+  $("swap").disabled=$("svg").disabled=$("png").disabled=$("gj").disabled=true;
+  if(!G) return;
+  const F=figure(),i=portAt(sel.in),o=portAt(sel.out);
+  let ui=`<g fill="none" stroke="#c0392b" stroke-opacity="0" stroke-width="16" pointer-events="stroke">${F.hits}</g>`;
+  for(const p of G.ports){
+    const [x,y]=F.T(p.p),a=Math.atan2(y-150,x-150),cx=150+136*Math.cos(a),cy=150+136*Math.sin(a);
+    const f=p===i?"#0b7a3b":p===o?"#c0392b":"#0b4ea2";
+    ui+=`<g class="port" data-p="${p.no}" tabindex="0" role="button" aria-label="道${p.no}"><circle cx="${cx}" cy="${cy}" r="12" fill="${f}"/><text x="${cx}" y="${cy+4.5}" text-anchor="middle" font-size="13" font-family="sans-serif" fill="#fff">${p===i?"入":p===o?"出":p.no}</text></g>`;
+  }
+  $("view").innerHTML=wrap(F.art+ui);
+  /* 地図側の重ね表示 */
+  const ll=p=>toLL(p[0]+G.C[0],p[1]+G.C[1]),c=ll([0,0]);
+  L.circle(c,{radius:G.R,color:"#0b4ea2",weight:1,fill:false,interactive:false}).addTo(layer);
+  for(const ch of G.chains) if(visible(ch)) L.polyline(ch.pts.map(ll),{color:F.on.has(ch)?"#c0392b":"#0b4ea2",weight:F.on.has(ch)?6:4,opacity:.8,interactive:false}).addTo(layer);
+  for(const p of G.ports) L.marker(ll(p.p),{keyboard:false,icon:L.divIcon({className:"",iconSize:[24,24],html:`<div style="width:24px;height:24px;border-radius:50%;background:${p===i?"#0b7a3b":p===o?"#c0392b":"#0b4ea2"};color:#fff;text-align:center;font:13px/24px sans-serif">${p===i?"入":p===o?"出":p.no}</div>`})}).on("click",()=>choose(p)).addTo(layer);
+  const g=document.createElement("a");
+  g.href=`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c[0].toFixed(6)},${c[1].toFixed(6)}`;g.target="_blank";g.rel="noopener";g.textContent="Googleストリートビューで確認";
+  $("info").append(`${c[0].toFixed(6)}, ${c[1].toFixed(6)}`+(F.cap===null?"":`　脱出方位 ${Math.round(F.cap)%360}°（真北）`),document.createElement("br"),g);
+  $("gj").disabled=false;
+  if(F.r){
+    $("swap").disabled=$("svg").disabled=$("png").disabled=false;
+    msg(F.free?"できました。ただし一方通行を逆走する経路です。進入と脱出を確認してください。":"できました。不要な道は、図の中でクリックすると消えます。",F.free);
+  }else if(i&&o) msg("この2つの道はつながっていません。消した道を戻すか、選び直してください。",true);
+  else if(G.ports.length<2) msg("円の外へ出る道が1本以下です。「切り取る半径」を小さくしてください。",true);
+  else msg((G.junction?"":"近くに分岐がないので、道の途中を中心にしました。")+(i?"次に、脱出する道の番号をクリックしてください。":"進入してくる道の番号をクリックしてください。"));
+}
+function choose(p){
+  if(sel.in===p.az) sel={in:null,out:null};
+  else if(sel.in===null) sel.in=p.az;
+  else sel.out=sel.out===p.az?null:p.az;
+  draw();
+}
+
+/* ---------- 操作 ---------- */
+$("view").addEventListener("click",e=>{
+  const p=e.target.closest("[data-p]"),c=e.target.closest("[data-c]");
+  if(p) choose(G.ports[p.dataset.p-1]);
+  else if(c){hidden.add(G.chains[c.dataset.c].keys[0]);draw();}
+});
+$("view").addEventListener("keydown",e=>{const p=e.target.closest("[data-p]");if(p&&(e.key==="Enter"||e.key===" ")){e.preventDefault();choose(G.ports[p.dataset.p-1]);}});
+$("swap").onclick=()=>{sel={in:sel.out,out:sel.in};draw();};
+$("reset").onclick=()=>{sel={in:null,out:null};draw();};
+$("unhide").onclick=()=>{hidden.clear();draw();};
+$("rad").oninput=()=>{if(raw)rebuild();else draw();};
+$("tol").oninput=draw;$("fDash").onchange=draw;$("fAll").onchange=draw;
+for(const k of ["fTrack","fServ","fPath"]) $(k).onchange=rebuild;
+$("go").onsubmit=e=>{
+  e.preventDefault();
+  const s=$("q").value.trim();
+  const m=s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||s.match(/(-?\d+(?:\.\d+)?)\s*(?:,|%2C|\s)\s*(-?\d+(?:\.\d+)?)/i);
+  if(!m||Math.abs(m[1])>85||Math.abs(m[2])>180){msg("座標を読み取れません。Google Mapで交差点を右クリックし、一番上の数字をコピーして貼り付けてください（短縮URLは使えません）。",true);return;}
+  map.setView([+m[1],+m[2]],18);pick(+m[1],+m[2]);
+};
+
+/* ---------- 保存 ---------- */
+const fname=ext=>{const c=toLL(...G.C);return`tulip_${c[0].toFixed(5)}_${c[1].toFixed(5)}.${ext}`;};
+function save(blob,n){const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);}
+const outSVG=()=>wrap("<desc>Road data (c) OpenStreetMap contributors, ODbL</desc>"+figure().art,' width="300" height="300"');
+$("svg").onclick=()=>save(new Blob([outSVG()],{type:"image/svg+xml"}),fname("svg"));
+$("png").onclick=()=>{
+  const im=new Image(),n=fname("png");
+  im.onload=()=>{const c=document.createElement("canvas");c.width=c.height=1200;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,1200,1200);x.drawImage(im,0,0,1200,1200);c.toBlob(b=>save(b,n));};
+  im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(outSVG());
+};
+$("gj").onclick=()=>{
+  const F=figure(),pt=p=>{const l=toLL(p[0]+G.C[0],p[1]+G.C[1]);return[+l[1].toFixed(7),+l[0].toFixed(7)];};
+  const f=G.chains.filter(visible).map(ch=>({type:"Feature",properties:{highway:ch.h,name:ch.name,unpaved:ch.up,route:F.on.has(ch)},geometry:{type:"LineString",coordinates:ch.pts.map(pt)}}));
+  f.unshift({type:"Feature",properties:{role:"center",radius_m:G.R},geometry:{type:"Point",coordinates:pt([0,0])}});
+  save(new Blob([JSON.stringify({type:"FeatureCollection",attribution:"© OpenStreetMap contributors (ODbL)",features:f},null,1)],{type:"application/geo+json"}),fname("geojson"));
+};
+draw();
+</script>
+</body>
+</html>
