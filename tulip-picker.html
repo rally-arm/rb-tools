@@ -28,9 +28,10 @@ button:disabled{opacity:.4;cursor:default}
 #view .hit:hover{stroke:#c0392b;stroke-opacity:.3}
 .row{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 body.edit{grid-template-columns:minmax(0,1fr) min(620px,55vw)}
-body.edit #view{touch-action:none;user-select:none;-webkit-user-select:none;border-color:var(--blue);max-width:calc(100vh - 300px)}
+body.edit #view{touch-action:none;user-select:none;-webkit-user-select:none;border-color:var(--blue);max-width:calc(100vh - 335px)}
 #view .grab{cursor:grab}
 #view .h{cursor:move}
+button[aria-pressed=true]{background:#0b7a3b;border-color:#0b7a3b;color:#fff}
 [hidden]{display:none!important}
 fieldset{border:1px solid var(--line);border-radius:4px;margin:10px 0;padding:4px 10px}
 legend{font-weight:600}
@@ -55,7 +56,8 @@ a{color:var(--blue)}
 <div id="msg" role="status">地図を拡大して、交差点をクリックしてください。</div>
 <div class="row"><button id="eOn" disabled>線を編集</button><button id="eDrop" hidden>編集を破棄</button></div>
 <div class="row" id="eBar" hidden>
-<button id="eUndo">元に戻す</button><button id="eDel">点を削除</button><button id="eKind">角 / カーブ切替</button><button id="eLine">線を削除</button>
+<button id="eUndo">元に戻す</button><button id="eDel">点を削除</button><button id="eKind">角 / カーブ切替</button><button id="eLine">線を削除</button><button id="eRoot" aria-pressed="false">付け根をずらす</button>
+<label class="c" id="parL" hidden><input type="checkbox" id="par" checked> 道ごと平行に動かす（外すと付け根だけ）</label>
 </div>
 <div id="view"></div>
 <div class="info" id="info"></div>
@@ -111,7 +113,7 @@ const layer=L.layerGroup().addTo(map);
 
 /* ---------- 状態 ---------- */
 let raw=null, click=null, G=null, sel={in:null,out:null}, hidden=new Set(), seq=0;
-let edit=null, undo=[], drag=null, pickV=-1, pickL=-1, warned=false;
+let edit=null, undo=[], drag=null, pickV=-1, pickL=-1, warned=false, rootMode=false;
 function msg(t,err){$("msg").textContent=t;$("msg").className=err?"err":"";}
 
 /* 緯度経度 <-> クリック点を原点とするメートル座標 */
@@ -500,6 +502,7 @@ function commit(before){undo.push(before);if(undo.length>100)undo.shift();edit.d
 function back(){if(!undo.length)return;Object.assign(edit,JSON.parse(undo.pop()));pickV=pickL=-1;draw();}
 function delPoint(){if(!canDel(pickV))return;commit(snap());for(const l of edit.lines)l.v=l.v.filter(k=>k!==pickV);pickV=-1;draw();}
 function handles(){
+  if(rootMode) return arms().map((a,n)=>`<g class="h" data-a="${n}"><circle cx="${a.p[0]}" cy="${a.p[1]}" r="9" fill="#fff" fill-opacity="0"/><circle cx="${a.p[0]}" cy="${a.p[1]}" r="5" fill="#0b7a3b" stroke="#fff" stroke-width="1.5"/></g>`).join("");
   let o=`<g fill="none" stroke="#0b4ea2" stroke-linejoin="round" stroke-linecap="round" stroke-opacity="0" stroke-width="16" pointer-events="stroke">`;
   edit.lines.forEach((l,n)=>{o+=`<path class="grab" data-l="${n}" d="M${curve(l).map(q=>q.p[0].toFixed(1)+" "+q.p[1].toFixed(1)).join("L")}"${n===pickL?' stroke-opacity=".22"':""}/>`;});
   o+="</g>";
@@ -510,10 +513,69 @@ function handles(){
   }
   return o;
 }
+/* ---------- 付け根をずらす ----------
+   分岐 j に集まる道（腕）を1本だけ外し、ほかの道の上へ付け直す */
+function arms(){
+  const o=[],n=new Map();
+  edit.lines.forEach((l,li)=>l.v.forEach((j,i)=>{for(const dir of [-1,1]) if(l.v[i+dir]!==undefined){const k=l.v[i+dir];o.push({li,i,j,dir,k});if(!n.has(j))n.set(j,[]);n.get(j).push(k);}}));
+  return o.filter(a=>new Set(n.get(a.j)).size>2&&n.get(a.j).filter(k=>k===a.k).length===1).map(a=>{
+    const l=edit.lines[a.li],c=curve({v:a.dir>0?l.v.slice(a.i):l.v.slice(0,a.i+1).reverse()}).map(q=>q.p);
+    let len=0;for(let i=1;i<c.length;i++) len+=Math.hypot(c[i][0]-c[i-1][0],c[i][1]-c[i-1][1]);
+    let rest=Math.min(20,len*.6),p=c[0];
+    for(let i=1;i<c.length;i++){const d=Math.hypot(c[i][0]-c[i-1][0],c[i][1]-c[i-1][1]);if(d>=rest){const t=rest/d;p=[c[i-1][0]+(c[i][0]-c[i-1][0])*t,c[i-1][1]+(c[i][1]-c[i-1][1])*t];break;}rest-=d;}
+    return{...a,p};
+  });
+}
+function shiftRoot(a,dx,dy){
+  const l=edit.lines[a.li],J=edit.v[a.j],from=[J.x,J.y];
+  /* v を「残る側 … j | 腕」の向きにそろえる */
+  let v=a.dir>0?l.v.slice():l.v.slice().reverse();
+  const i=a.dir>0?a.i:v.length-1-a.i;
+  let hosts=edit.lines.filter(q=>q!==l),keepSide=null;
+  if(!l.main&&i>0){keepSide={...l,v:v.slice(0,i+1)};hosts.push(keepSide);}
+  /* いちばん近い道の上に吸い付かせる */
+  let best=null;
+  for(const h of hosts){const c=curve(h),b=nearest(c.map(q=>q.p),[from[0]+dx,from[1]+dy]);if(b.d<Infinity&&(!best||b.d<best.b.d-.01))best={h,b,k:c[b.i].k};}
+  if(!best) return false;
+  const h=best.h,p=best.b.p;
+  let id=h.v.find(k=>Math.hypot(edit.v[k].x-p[0],edit.v[k].y-p[1])<4);
+  if(id===a.j) return false;
+  if(id===undefined){id=edit.v.push({x:p[0],y:p[1],s:false})-1;h.v.splice(best.k+1,0,id);}
+  const arm=v.slice(i+1);
+  if(arm.includes(id)) return false;
+  if(l.main){
+    /* 走行ルートは途切れさせず、相手の道に沿って新しい付け根まで通す */
+    let st=i;while(st>0&&h.v.includes(v[st])&&h.v.includes(v[st-1])) st--;
+    const x=h.v.indexOf(v[st]),y=h.v.indexOf(id);
+    const via=x<0||x===y?[]:x<y?h.v.slice(x+1,y):h.v.slice(y+1,x).reverse();
+    const head=v.slice(0,st+1);
+    edit.v[v[st]].s=true;edit.v[id].s=true;
+    if(v[st]===id) v=head.concat(arm); else v=head.concat(via,[id],arm);
+    l.v=a.dir>0?v:v.slice().reverse();
+  }else{
+    if(keepSide) edit.lines.push(keepSide);
+    l.v=[id].concat(arm);
+  }
+  if($("par").checked){
+    const mv=new Set(arm),fix=new Set(h.v.concat(v.slice(0,i+1)));
+    for(let grow=true;grow;){grow=false;
+      for(const q of edit.lines) if(q!==l&&q!==h&&!q.v.includes(a.j)&&(mv.has(q.v[0])||mv.has(q.v[q.v.length-1])))
+        for(const k of q.v) if(!mv.has(k)&&!fix.has(k)){mv.add(k);grow=true;}
+    }
+    const ex=edit.v[id].x-from[0],ey=edit.v[id].y-from[1];
+    for(const k of mv) if(!fix.has(k)&&k!==id){edit.v[k].x=clamp(edit.v[k].x+ex);edit.v[k].y=clamp(edit.v[k].y+ey);}
+  }
+  return true;
+}
 const clamp=x=>Math.max(4,Math.min(296,x));
 function pt(e){const m=$("view").querySelector("svg").getScreenCTM().inverse();return[e.clientX*m.a+m.e,e.clientY*m.d+m.f];}
 $("view").addEventListener("pointerdown",e=>{
   if(!edit||!edit.on||e.button) return;
+  if(rootMode){
+    const a=e.target.closest("[data-a]");if(!a) return;
+    e.preventDefault();$("view").setPointerCapture(e.pointerId);
+    drag={arm:arms()[+a.dataset.a],p:pt(e),before:snap(),moved:false};return;
+  }
   const h=e.target.closest("[data-v]"),l=e.target.closest("[data-l]"),p=pt(e);
   if(!h&&!l){pickV=pickL=-1;draw();return;}
   e.preventDefault();$("view").setPointerCapture(e.pointerId);
@@ -525,6 +587,12 @@ $("view").addEventListener("pointerdown",e=>{
 $("view").addEventListener("pointermove",e=>{
   if(!drag) return;
   const p=pt(e);
+  if(drag.arm){
+    Object.assign(edit,JSON.parse(drag.before));
+    drag.moved=shiftRoot(drag.arm,p[0]-drag.p[0],p[1]-drag.p[1]);
+    if(!drag.moved) Object.assign(edit,JSON.parse(drag.before));
+    draw();return;
+  }
   if(!drag.moved){
     if(Math.hypot(p[0]-drag.p[0],p[1]-drag.p[1])<2) return;
     drag.moved=true;
@@ -537,9 +605,9 @@ $("view").addEventListener("pointermove",e=>{
   }
   const q=edit.v[drag.v];q.x=clamp(drag.o.x+p[0]-drag.p[0]);q.y=clamp(drag.o.y+p[1]-drag.p[1]);draw();
 });
-const drop=()=>{if(drag){drag=null;draw();}};
+const drop=()=>{if(drag){if(drag.arm&&drag.moved)commit(drag.before);drag=null;draw();}};
 $("view").addEventListener("pointerup",drop);$("view").addEventListener("pointercancel",drop);
-$("view").addEventListener("dblclick",()=>{if(edit&&edit.on)delPoint();});
+$("view").addEventListener("dblclick",()=>{if(edit&&edit.on&&!rootMode)delPoint();});
 document.addEventListener("keydown",e=>{
   if(!edit||!edit.on||drag||/^(INPUT|SELECT)$/.test(e.target.tagName)) return;
   const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
@@ -547,7 +615,8 @@ document.addEventListener("keydown",e=>{
   else if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();delPoint();}
   else if(mv&&pickV>=0){e.preventDefault();commit(snap());const q=edit.v[pickV];q.x=clamp(q.x+mv[0]);q.y=clamp(q.y+mv[1]);draw();}
 });
-$("eOn").onclick=()=>{if(!edit)freeze();else edit.on=!edit.on;pickV=pickL=-1;draw();map.invalidateSize();};
+$("eRoot").onclick=()=>{rootMode=!rootMode;pickV=pickL=-1;draw();};
+$("eOn").onclick=()=>{rootMode=false;if(!edit)freeze();else edit.on=!edit.on;pickV=pickL=-1;draw();map.invalidateSize();};
 $("eDrop").onclick=()=>{if(edit.dirty&&!confirm("編集した内容を捨てて、拾ったときの形に戻しますか？"))return;edit=null;draw();map.invalidateSize();};
 $("eUndo").onclick=back;$("eDel").onclick=delPoint;
 $("eKind").onclick=()=>{commit(snap());edit.v[pickV].s=!edit.v[pickV].s;draw();};
@@ -565,7 +634,7 @@ function draw(){
   $("reset").disabled=!G||sel.in===null;$("unhide").disabled=!hidden.size;
   $("swap").disabled=$("svg").disabled=$("png").disabled=$("gj").disabled=true;
   document.body.classList.toggle("edit",!!(edit&&edit.on));
-  $("shape").disabled=!!edit;$("eBar").hidden=!(edit&&edit.on);$("eDrop").hidden=!edit;$("selBar").hidden=!!edit;$("eOn").disabled=true;
+  $("shape").disabled=!!edit;$("eRoot").setAttribute("aria-pressed",rootMode);$("parL").hidden=!rootMode;$("eBar").hidden=!(edit&&edit.on);$("eDrop").hidden=!edit;$("selBar").hidden=!!edit;$("eOn").disabled=true;
   $("eOn").textContent=edit&&edit.on?"編集を終える":"線を編集";
   if(edit){$("reset").disabled=$("unhide").disabled=true;$("eUndo").disabled=!undo.length;$("eDel").disabled=!canDel(pickV);$("eKind").disabled=pickV<0||(isTip(pickV)&&uses(pickV)===1);$("eLine").disabled=pickL<0||edit.lines[pickL].main;}
   if(!G) return;
@@ -589,7 +658,7 @@ function draw(){
   $("gj").disabled=false;
   if(edit){
     $("eOn").disabled=$("svg").disabled=$("png").disabled=false;
-    if(!drag) msg(edit.on?"点をドラッグで移動。線の途中をドラッグすると、そこから曲がります。赤い四角は端と分岐です。":"編集を反映しました。このまま保存できます。");
+    if(!drag) msg(edit.on?rootMode?"ずらしたい道の緑の丸を、相手の道に沿ってドラッグしてください。":"点をドラッグで移動。線の途中をドラッグすると、そこから曲がります。赤い四角は端と分岐です。":"編集を反映しました。このまま保存できます。");
   }else if(F.r){
     $("eOn").disabled=false;
     $("swap").disabled=$("svg").disabled=$("png").disabled=false;
