@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARM Regularity Rally</title><meta name="description" content="速さではなく正確さを競うアベレージラリーのゲーム。指示された平均速度を守って峠を走り、隠し計測とのずれを0に近づける。">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1420);--ink:light-dark(#0c1626,#eef3fb);--mute:light-dark(#51607a,#a5b3ca);--line:light-dark(#cfd8e6,#2a3850);--blue:#0b4db3;--deep:#083a8a;--or:#ff6b2c;--sel:light-dark(#e3edfc,#16294a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.n{font-family:"Barlow Semi Condensed","Noto Sans JP",sans-serif;font-variant-numeric:tabular-nums;font-weight:600}
+.in{max-width:1240px;margin:auto;padding-inline:16px}
+button,select,input{font:inherit;color:inherit}button{min-height:44px;cursor:pointer;border-radius:6px}
+:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#top{background:var(--blue);color:#fff}
+#top .in{display:flex;flex-wrap:wrap;gap:0 16px;align-items:baseline;padding-block:12px}
+h1{font-size:24px;line-height:1.2;margin:0}#top p{margin:0;font-size:14px}
+
+#stage{position:relative;background:var(--deep);height:min(56vh,560px);min-height:330px}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;left:16px;top:12px;color:#fff;pointer-events:none;text-shadow:0 0 6px #083a8a,0 0 6px #083a8a}
+#hud small{display:block;font-size:13px}#tot{font-size:clamp(44px,9vw,76px);line-height:1;font-weight:700}
+#ov{position:absolute;right:12px;top:12px;width:clamp(120px,24vw,230px);aspect-ratio:1.25;background:#052a66;border:1px solid #ffffff59;border-radius:6px}
+#nx{background:var(--or);color:#1c0a00}
+#nx .in{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-block:10px}
+#nx small{display:block;font-size:13px;font-weight:500}#nx b{font-size:clamp(24px,5vw,38px);line-height:1.1;font-weight:700}
+#cv.w1,#cv.w2{margin:-10px 0 -10px -16px;padding:10px 0 10px 16px}#cv.w1{background:#ffc21a}#cv.w2{background:#c62f1d;color:#fff}#al{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);margin:0;background:#c62f1d;color:#fff;font-weight:700;font-size:20px;padding:6px 16px;border-radius:6px;white-space:nowrap}#al:empty{display:none}#al.ok{background:#17733a}#spb .lt b{color:#ff8a78}
+#rz{border:0;border-radius:10px;padding:0;width:min(94vw,440px);background:var(--bg);color:var(--ink)}#rz::backdrop{background:#041126b0}#rz .h{background:var(--blue);color:#fff;padding:14px 18px}#rz h2{margin:0;font-size:20px}#rz .h p{margin:2px 0 0;font-size:46px;line-height:1.1;font-weight:700}#rz .h p small{font-size:18px;margin-left:4px}#rz .b{padding:12px 18px 18px}#rz table{width:100%;border-collapse:collapse;font-size:16px}#rz td,#rz th{padding:6px 0;border-bottom:1px solid var(--line);text-align:right}#rz th{font-size:13px;color:var(--mute);font-weight:500}#rz td:first-child,#rz th:first-child{text-align:left}#rz .b p{margin:10px 0}#rz .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}#rz .g [hidden]{display:none}#rz button{border:1px solid var(--blue);background:var(--bg);font-weight:700}#rz button:first-child{background:var(--blue);color:#fff}
+#hl{margin:0;padding-left:1.4em;max-width:62ch}#hl li{margin:0 0 6px}
+</style>
+<style>#lang{margin-left:auto;display:flex;align-self:center}#lang button{min-height:36px;border:1px solid #ffffff90;background:none;color:#fff;padding:0 12px;font-size:14px;border-radius:0}#lang button:first-child{border-radius:6px 0 0 6px;border-right:0}#lang button:last-child{border-radius:0 6px 6px 0}#lang button[aria-pressed=true]{background:#fff;color:#083a8a;font-weight:700}</style>
+<header id="top"><div class="in"><h1>ARM Regularity Rally</h1><p id="sub"></p><div id="lang" role="group" aria-label="Language"><button data-l="ja" lang="ja">日本語</button><button data-l="en" lang="en">English</button></div></div></header>
+<div id="stage"><canvas id="map" role="img"></canvas><div id="hud"><small>TOTAL (km)</small><div id="tot" class="n">0.000</div><small id="clk" class="n"></small></div><p id="al" role="status"></p><canvas id="ov" role="img"></canvas></div>
+<div id="nx"><div class="in"><div id="cv"><small id="kn"></small><b id="kd" class="n">–</b></div><div><small id="pn"></small><b id="pd" class="n">–</b></div></div></div>
+<style>
+#how{padding-top:12px}#how summary{display:inline-block;list-style:none;cursor:pointer;font-size:15px;font-weight:600;line-height:38px;padding:0 16px;border:1px solid var(--blue);border-radius:6px;background:var(--sel);color:var(--ink)}#how summary::-webkit-details-marker{display:none}#how summary:focus-visible{outline:3px solid var(--or);outline-offset:2px}#how[open] summary{margin-bottom:12px}#how .cl,#how[open] .op{display:none}#how[open] .cl{display:inline}#how text{font-family:inherit}
+
+#dev{background:#1b1d20;color:#f2f2f0}#dev .in{display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);gap:12px 24px;padding-block:12px}
+#pn2{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px;align-self:start}#seg{background:#0c0d0f;border:2px solid #6a6f77;border-radius:6px;padding:2px 12px}#seg div{display:flex;justify-content:space-between;align-items:center;gap:8px;height:46px}#seg div+div{border-top:1px solid #33363b}#seg span{white-space:nowrap}#seg span,#spb span{font-size:13px;color:#c9c7c2;line-height:1.25}#seg b{font-size:32px;line-height:1;white-space:nowrap}#seg b small{font-size:14px;font-weight:600;margin-right:8px}#spb{display:grid;align-content:space-evenly}#spb span,#spb b{display:block}#spb b{font-size:28px;line-height:1.15;white-space:nowrap}#spb small{font-size:12px;margin-left:3px}#seg .lt b{color:#ff8a78}#seg .er b{color:#6fe08c}#seg .nw{background:#ff6b2c;margin:0 -12px;padding:0 12px}#seg .nw b,#seg .nw span{color:#1c0a00}
+#ped{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#ped button{min-height:72px;border:2px solid #7b8088;background:#26292d;color:#fff;font-weight:700;font-size:20px;padding:4px;touch-action:none;user-select:none;-webkit-user-select:none}#ped button small{display:block;font-size:13px;font-weight:400}#ped #pb.on{background:#c62f1d;border-color:#c62f1d}#ped #pa.on{background:#1f8a43;border-color:#1f8a43}#ped.off{display:none}
+#bts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#bts button{min-height:64px;border:0;background:#3a3e44;color:#fff;font-weight:700;font-size:18px;padding:4px;touch-action:none;user-select:none;-webkit-user-select:none}#bts button small{display:block;font-size:13px;font-weight:400}
+#bts #bcp{background:#d3261c}#bts #bpc{background:#1463e0}
+#wl{grid-column:1/-1;display:flex;align-items:center;gap:7px;height:26px;font-size:14px}#wl span{margin-right:auto}#wl i{width:20px;height:20px;border-radius:50%;background:#34373c;border:1px solid #7b8088}#wl.on i{background:#fff;border-color:#fff;box-shadow:0 0 10px 3px #ffffffb0}#bts button:active{filter:brightness(1.25)}
+#say{margin:10px 0 0;font-size:16px;min-height:3.1em}#say b{color:#ffb08c}
+#tr{display:grid;gap:10px;padding-block:14px}#ans,#lg{margin:0}#lg{font-size:15px}#ans b{font-size:19px}#log{margin:0;padding:0;list-style:none;font-size:15px}#log li{border-top:1px solid var(--line);padding:7px 0}
+#stage{height:min(42vh,460px);min-height:250px}
+@media(max-width:620px){#dev .in{grid-template-columns:1fr;gap:10px}#seg div{height:41px}#seg b{font-size:28px}#ped button{min-height:64px}header h1{font-size:18px}#bts button{min-height:56px;font-size:17px}#bts button small{font-size:12px}#say{font-size:15px;margin-top:8px}#stage{height:200px;min-height:0}#nx #kd,#nx #pd{white-space:nowrap;font-size:20px}#kn,#pn{white-space:nowrap;letter-spacing:-.04em}#nx .in{gap:8px}#top #sub{order:3;width:100%}#top .in{padding-block:8px}#dev .in{padding-block:8px}}
+</style>
+<section id="dev"><div class="in"><div id="wl" class="n"><span></span><i></i><i></i><i></i><i></i></div><div id="pn2" class="n"><div id="seg"><div id="q1"><span></span><b></b></div><div id="q2"><span></span><b></b></div><div id="q3"><span></span><b></b></div></div><div id="spb"><div id="q4"><span></span><b></b></div><div id="q5"><span></span><b></b></div></div></div><div><div id="bts"><button id="bcp">CP<small data-t="cp"></small></button><button id="bpc">PC<small data-t="pc"></small></button><button id="bs">SELECT<small data-t="sel"></small></button></div><div id="ped"><button id="pb"><span data-t="brk"></span><small data-t="kd"></small></button><button id="pa"><span data-t="gas"></span><small data-t="ku"></small></button></div><p id="say" aria-live="polite"></p></div></div></section>
+<style>.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.row button{border:1px solid var(--line);background:var(--bg);padding:0 14px}.row button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}#ted,#gmd{font-size:14px;color:var(--mute)}#foot{color:var(--mute);font-size:14px;padding-bottom:32px}#foot p{margin:0 0 6px;max-width:75ch}</style>
+<main class="in"><details id="how"><summary><span class="op" data-t="how"></span><span class="cl" data-t="howc"></span></summary><ol id="hl"></ol></details>
+<section id="tr"><div class="row" id="gm" role="group"><button data-g="1" data-t="wk"></button><button data-g="0" data-t="fr"></button><span id="gmd"></span></div><p id="ans"></p><div class="row"><button id="tn" data-t="again"></button><button id="rot" data-t="rot"></button><button id="rkb" data-t="rank" hidden></button></div><div class="row" id="te" role="group"><span data-t="lv"></span><button data-e="0"></button><button data-e="1"></button><button data-e="2"></button><span id="ted"></span></div><p id="lg" data-t="rule"></p><ul id="log"></ul></section>
+<div id="foot"><p data-t="f1"></p><p data-t="f2"></p></div>
+<style>#rk{border:0;border-radius:10px;padding:0;width:min(94vw,440px);max-height:88vh;background:var(--bg);color:var(--ink)}#rk::backdrop{background:#041126b0}#rk .h{background:var(--blue);color:#fff;padding:14px 18px}#rk h2{margin:0;font-size:20px}#rk .b{padding:12px 18px 18px;display:grid;gap:12px}#rkl{margin:0;padding:0;list-style:none}#rkl li{display:grid;grid-template-columns:2.4em 1fr auto;gap:8px;padding:7px 4px;border-bottom:1px solid var(--line);font-size:17px}#rkl li.me{background:var(--sel);font-weight:700}#rkl li span:nth-child(2){overflow-wrap:anywhere}#rkm{margin:0;font-size:15px}#rkt button,#rkw button{flex:1 0 auto;padding:0 10px}#up{display:grid;grid-template-columns:1fr auto;gap:8px;margin:0 0 12px}#up[hidden]{display:none}#up label{grid-column:1/-1;font-size:14px}#up input{border:1px solid var(--mute);border-radius:6px;background:var(--bg);padding:0 12px;min-height:44px;font-size:16px}#up button{padding:0 14px}#upm{grid-column:1/-1;margin:0!important;font-size:14px}</style>
+<dialog id="rz" aria-labelledby="rzh"><div class="h"><h2 id="rzh"></h2><p id="rzt" class="n"></p></div><div class="b"><table class="n"><thead><tr><th data-t="t1"></th><th data-t="t2"></th><th data-t="t3"></th></tr></thead><tbody id="rzb"></tbody></table><p id="rzm"></p><form id="up" hidden><label for="nm" data-t="nick"></label><input id="nm" maxlength="12" autocomplete="nickname"><button id="ups" data-t="send"></button><p id="upm" role="status"></p></form><div class="g"><button id="rz1" data-t="same"></button><button id="rz2" data-t="chg"></button></div></div></dialog>
+<dialog id="rk" aria-labelledby="rkh"><div class="h"><h2 id="rkh"></h2></div><div class="b"><div class="row" id="rkt" role="group"><button data-e="0"></button><button data-e="1"></button><button data-e="2"></button></div><div class="row" id="rkw" role="group"><button data-w="0" data-t="tw"></button><button data-w="1" data-t="lw"></button></div><p id="rkm" role="status"></p><ol id="rkl" class="n"></ol><div class="row"><button id="rkc" data-t="close"></button></div></div></dialog></main>
+<script>
+{
+// ランキングの受け口（Google Apps Script のウェブアプリURL）。空ならランキングは表示しない
+const RANK_URL='https://script.google.com/macros/s/AKfycbxv9UUwBdHMmfso1EgzCf2Qn0rXRF9cL58GeVg6PFimX9DTsfkeRgxvo0aDp53FOP8Hdg/exec';
+// 画面の文言 [日本語, English]
+const TX={cp:['開始・終了','Start / Finish'],pc:['速度変更処理','Change average'],sel:['押すと次PC','Hold: next PC'],brk:['ブレーキ','Brake'],gas:['アクセル','Accelerate'],kd:['↓キー','↓ key'],ku:['↑キー','↑ key'],
+ how:['使い方','How to play'],howc:['使い方を閉じる','Close'],again:['最初から','Restart'],wk:['今週の課題','Weekly challenge'],fr:['自由練習','Free practice'],tw:['今週','This week'],lw:['先週','Last week'],rot:['進行方向を上に','Heading up'],rank:['ランキング','Ranking'],lv:['難しさ','Level'],
+ rule:['<b>減点</b>：コースのどこかに隠し計測が4か所あり、フィニッシュと合わせて5か所で計ります。予定とのずれ<b>0.1秒につき1点</b>です。平均速度が10%以上速いと30,000点です。','<b>Penalties</b>: four secret controls are hidden on the stage, plus the finish. <b>1 point per 0.1 s</b> early or late. Averaging 10% or more too fast costs 30,000 points.'],
+ f1:['コースは架空の峠道です。ラリコンの表示とCP・PCの流れは、ARM Rally Computerをもとに簡単にしています。','The road is fictional. The display and the CP / PC steps are a simplified version of the ARM Rally Computer.'],
+ f2:['これはゲームです。公道では、いつも交通ルールと安全を優先してください。','This is a game. On public roads, always put traffic rules and safety first.'],
+ t1:['計測した場所','Control'],t2:['ずれ','Error'],t3:['減点','Points'],nick:['ニックネーム（公開されます。本名は入れないでください）','Nickname (shown publicly, please avoid your real name)'],send:['ランキングに登録','Submit score'],same:['もう一度','Try again'],chg:['AVEを変える','New averages'],close:['閉じる','Close']};
+const HOW=[['<b>目的</b>：速く走るのではなく、指示された平均速度（AVE）ちょうどで走ります。早すぎても遅すぎても減点です。','<b>Goal</b>: do not drive fast, drive exactly at the given average speed (AVE). Early and late both cost points.'],
+ ['<b>CP</b>を押すと、<b>次の分の00秒</b>がスタート時刻になり、カウントダウンが始まります。','Press <b>CP</b>. The start is set to <b>the next full minute</b> and the countdown begins.'],
+ ['アクセルとブレーキで、ラリコンの<b>ファイナルを0.0</b>に近づけます。「先行」なら速すぎ、「−（遅れ）」なら遅すぎです。','Use the pedals to keep <b>Final at 0.0</b>. “Early” means too fast, “−” (late) means too slow.'],
+ ['カーブには曲がれる速度があります。道が<b>黄色</b>になったらアクセルを離し、<b>赤</b>ならすぐブレーキ。速すぎると滑り、大きく超えるとスピンします。','Every corner has a limit. When the road turns <b>yellow</b>, lift off. When it turns <b>red</b>, brake now. Too fast and you slide, much too fast and you spin.'],
+ ['車の白い点が<b>PC</b>の目印に重なった瞬間にPCを押すと、距離のずれが直ります。オレンジのPCではAVEが変わります。','Press <b>PC</b> the moment the white dot on the car meets a PC mark. This corrects your distance. At orange marks the average speed changes.'],
+ ['フィニッシュラインで<b>CPを1.6秒以上長押し</b>します。','At the finish line, <b>hold CP for at least 1.6 s</b>.']];
+const LV=[['やさしい','Easy'],['ふつう','Normal'],['むずかしい','Hard']],TD=[['正解位置が見えて、距離のずれなし','Ideal position shown, no distance error'],['正解位置なし。距離のずれが少しあり、PCで直す','No ideal position. Small distance error, corrected at PCs'],['距離のずれが大きく、道の色も出ない','Large distance error and no braking colours']];
+// コース: [長さm, 曲がる角度°(右+)]。1m刻みで作り、5mごとの点と曲がれる速度にする
+const DS=5,LAT=4.2,CO={id:1,nm:'RS1',tt:['ゼロ峠','Zero Pass'],h0:20,seg:[[120,0],[60,-40],[90,0],[70,55],[110,0],[45,-70],[60,0],[50,60],[150,0],[32,-165],[95,0],[34,160],[110,0],[60,-45],[70,0],[80,50],[210,0],[90,-60],[60,0],[70,75],[120,0],[32,150],[100,0],[33,-155],[80,0],[31,150],[120,0],[70,-60],[140,0],[100,-70],[90,0],[60,60],[180,0],[80,45],[70,0],[50,-80],[90,0],[45,70],[160,0],[33,-160],[100,0],[34,165],[140,0],[70,-50],[230,0],[90,40],[110,0]],pc:[560,1100,1640,2240,2900,3420],off:[4,6]};
+const $=i=>document.getElementById(i),KEY='arm-regularity-rally';
+let st={wk:true,wb:{w:0,b:{}},te:0,rot:true,best:{},en:!/^ja/i.test(navigator.language||'ja'),nick:'',cid:''};
+const merge=o=>{if(!o||typeof o!='object')return;for(const k of['rot','en','wk'])if(typeof o[k]=='boolean')st[k]=o[k];if([0,1,2].includes(o.te))st.te=o.te;for(const e of[0,1,2])if(o.best?.[e]>=0)st.best[e]=+o.best[e];if(o.wb?.w>0){st.wb={w:+o.wb.w,b:{}};for(const e of[0,1,2])if(o.wb.b?.[e]>=0)st.wb.b[e]=+o.wb.b[e]}for(const k of['nick','cid'])if(typeof o[k]=='string')st[k]=o[k].slice(0,40)};
+try{merge(JSON.parse(localStorage.getItem(KEY)))}catch(e){}
+if(!st.cid)st.cid=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},L=a=>a[st.en?1:0],J=(j,e)=>st.en?e:j;
+const pts=[[0,0]],VL=[],SG=[];{const k=[];for(const[l,a]of CO.seg)for(let i=0;i<l;i++)k.push(a*Math.PI/180/l);let x=0,y=0,h=CO.h0*Math.PI/180;
+  k.forEach((_,i)=>{let q=0;for(let j=-7;j<=7;j++)q+=k[Math.max(0,Math.min(k.length-1,i+j))]/15;h+=q;x+=Math.sin(h);y-=Math.cos(h);if((i+1)%DS==0){pts.push([x,y]);VL.push(Math.min(110,Math.sqrt(LAT/Math.max(Math.abs(q),1e-4))*3.6));SG.push(Math.sign(q))}});VL.push(110);SG.push(0)}
+const END=(pts.length-1)*DS,K=[0,...CO.pc,END].map((t,i)=>({n:i+1,t})),N=K.length,OFF=CO.off,PCS=K.slice(1,-1),BB=[0,1].map(a=>Math.min(...pts.map(q=>q[a]))).concat([0,1].map(a=>Math.max(...pts.map(q=>q[a]))));
+const CN=[];for(let i=0;i<VL.length;i++)if(VL[i]<72){let j=i;while(j<VL.length&&VL[j]<72&&SG[j]==SG[i])j++;CN.push({a:i*DS,b:j*DS,v:Math.round(Math.min(...VL.slice(i,j))/5)*5,z:SG[i]});i=j-1}
+const TR=[];{let sd=7;const rn=()=>(sd=sd*16807%2147483647)/2147483647;for(let i=0;i<pts.length;i+=2)for(let n=0;n<4;n++){const x=pts[i][0]+(rn()-.5)*420,y=pts[i][1]+(rn()-.5)*420;if(!pts.some(p=>Math.abs(p[0]-x)<34&&Math.abs(p[1]-y)<34))TR.push([x,y,5+rn()*6])}}
+let X=null,gas=false,brk=false,sel=false,run=false,last=0,ang=null,SAY=['',''],RES=null;
+// 今週の課題: 月曜0時（日本時間）で切り替わる週番号。同じ週なら全員同じ乱数になる
+const DAY=864e5,weekOf=t=>Math.floor((Math.floor((t+9*36e5)/DAY)+3)/7),weekD=w=>{const f=n=>{const d=new Date((w*7-3+n)*DAY);return(d.getUTCMonth()+1)+'/'+d.getUTCDate()};return f(0)+(st.en?'–':'〜')+f(6)};
+const seeded=a=>()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+let RN=Math.random;const bests=()=>st.wk?(st.wb.w==weekOf(Date.now())?st.wb.b:{}):st.best;
+const rnd=(a,b)=>a+Math.floor(RN()*(b-a+1)),km=m=>(m/1000).toFixed(3),p2=x=>String(x).padStart(2,'0'),hms=d=>[d.getHours(),d.getMinutes(),d.getSeconds()].map(p2).join(':');
+const elq=(s,e)=>e?Math.abs(s).toFixed(1)+' s '+(s>0?'late':'early'):Math.abs(s).toFixed(1)+'秒'+(s>0?'遅れ':'先行'),el=s=>elq(s,st.en),pts_=n=>n.toLocaleString()+J('点',' pts');
+const say=(j,e)=>{SAY=[j,e];$('say').innerHTML=L(SAY)},logs=()=>{$('log').innerHTML=X.log.map(x=>'<li>'+L(x)+'</li>').join('')},addLog=(j,e)=>{X.log.unshift([j,e]);X.log.length=Math.min(8,X.log.length);logs()};
+const at=c=>{const q=Math.max(0,Math.min(pts.length-1.001,c/DS)),i=Math.floor(q),f=q-i,a=pts[i],b=pts[i+1];return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]},head=c=>{const a=at(c-6),b=at(c+12);return Math.atan2(b[0]-a[0],-(b[1]-a[1]))};
+const size=c=>{const r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!=Math.round(w*r)||c.height!=Math.round(h*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}const g=c.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);return[g,w,h]};
+const path=(g,a,b,s)=>{g.beginPath();for(let i=a;i<=b;i+=s)g.lineTo(pts[i][0],pts[i][1])},F='"Barlow Semi Condensed","Noto Sans JP",sans-serif',hint=()=>st.te==0||X.ph=='tc',on=()=>X.ph=='stage'||X.ph=='tc';
+// ---- 計算: 予定時刻と正解位置（公式距離とAVEから） ----
+const plan=d=>{let T=0,p=0,a=X.av[1];for(const n of OFF){const q=K[n-1].t;if(q>=d)break;T+=(q-p)/(a/3.6);p=q;a=X.av[n]}return T+(d-p)/(a/3.6)};
+const ideal=t=>{let T=0,p=0,a=X.av[1];if(t<=0)return 0;for(const n of OFF){const q=K[n-1].t,u=(q-p)/(a/3.6);if(T+u>=t)break;T+=u;p=q;a=X.av[n]}return Math.min(END,p+(t-T)*a/3.6)};
+const fin=(t,C)=>(t-X.T0)-(C-X.d0)/(X.a/3.6);
+// 区間ごとに無理なく出せる平均速度。AVEはその66〜84%から選ぶ
+const BV=VL.map(x=>x*.93);BV[0]=1;for(let i=1;i<BV.length;i++)BV[i]=Math.min(BV[i],Math.sqrt(BV[i-1]**2+2*DS*3.6*8.5*(1-BV[i-1]/125)));for(let i=BV.length-2;i>=0;i--)BV[i]=Math.min(BV[i],Math.sqrt(BV[i+1]**2+2*DS*3.6*18));
+const avg=(a,b)=>{let t=0;for(let i=a/DS;i<b/DS;i++)t+=DS*7.2/(BV[i]+BV[Math.min(BV.length-1,i+1)]);return(b-a)/t*3.6};
+const mkA=()=>{const av={},c=[1,...OFF];let p=0;c.forEach((n,i)=>{const m=avg(K[n-1].t,i+1<c.length?K[c[i+1]-1].t:END),lo=Math.round(m*.66),hi=Math.min(60,Math.round(m*.84));let a,g=0;do a=rnd(lo,hi);while(Math.abs(a-p)<4&&g++<30);av[n]=p=a});return av};
+const mkH=()=>{const H=[];let g=0;while(H.length<4&&g++<999){const d=rnd(400,END-300);if(H.every(q=>Math.abs(q.d-d)>=450))H.push({d})}return H.sort((a,b)=>a.d-b.d)};
+const mkE=()=>(RN()<.5?-1:1)*[0,.001+RN()*.002,.004+RN()*.011][st.te];
+function fresh(keep){run=false;const wk=st.wk?weekOf(Date.now()):0;if(wk)RN=seeded(wk*7919);const av=wk?mkA():keep||mkA(),H=mkH();if(wk)RN=seeded(wk*7919+st.te+1);const er=mkE();RN=Math.random;X={ph:'idle',wk,av,L:PCS,i:0,d:0,C:0,A:0,t:0,cd:0,s0:0,a:av[1],T0:0,d0:0,la:-1,pv:null,er,fl:0,hold:null,v:0,lv:0,w1:0,w2:0,on1:false,on2:false,cross:null,log:[],H,sp:0,sl:false,ns:0,msg:'',msgu:0};ang=null;logs();say('<b>CPを押す</b>と、次の分の00秒スタートでカウントダウンが始まります。','<b>Press CP</b> to start at the next full minute.')}
+// ---- 走行 ----
+const rat=()=>X.ph=='stage'&&X.C>=1000&&X.t>1?(X.T0+(X.C-X.d0)/(X.a/3.6))/X.t:0;
+function warn(s){const q=rat();for(const[o,w,l]of[['on1','w1',1.05],['on2','w2',1.09]]){if((q>=l)!=X[o]){X[w]+=s;if(X[w]>=2){X[o]=!X[o];X[w]=0}}else X[w]=0}X.lv=X.on2?2:X.on1?1:0}
+function ready(){const now=Date.now();X.s0=(Math.floor(now/60000)+1)*60000;if(X.s0-now<5000)X.s0+=60000;X.ph='cd';X.cd=(X.s0-now)/1000;const h=hms(new Date(X.s0)),a=X.av[1];setRun(true);say('<b>'+h+' スタート</b>。最初のAVEは <b>'+a+'km/h</b>。00秒で自動的にスタートします。待てないときはもう一度CPを押すと発進できますが、早く出た分は「先行」になります。','<b>Start at '+h+'</b>. First average: <b>'+a+' km/h</b>. The clock starts by itself at 00 s. Press CP again to leave now, but the time gained counts as early.')}
+function begin(t){X.ph='stage';X.t=t;const a=X.a;if(t<-.05)say('<b>早めに発進</b>。予定時刻は変わらないので、'+(-t).toFixed(1)+'秒先行しています。','<b>Early start</b>. The schedule is unchanged, so you are '+(-t).toFixed(1)+' s early.');else say('<b>スタート！</b> AVE '+a+'km/h。アクセルで発進し、<b>ファイナルを0.0に</b>近づけます。','<b>Go!</b> Average '+a+' km/h. Accelerate and bring <b>Final to 0.0</b>.');addLog('スタート　AVE '+a+'km/h','Start　AVE '+a+' km/h')}
+function mark(q,t){q.g=t-plan(q.d);q.o=q.d>=1000&&plan(q.d)/t>=1.1;q.p=q.o?30000:Math.min(3000,Math.round(Math.abs(q.g)*10));if(!st.te&&!q.f&&!X.wk){X.msg=q.g;X.msgu=performance.now()+2200;addLog('隠し計測（'+km(q.d)+'）　'+elq(q.g)+'　'+q.p+'点','Secret control ('+km(q.d)+')　'+elq(q.g,1)+'　'+q.p+' pts')}}
+function step(s){const b=X.d,v0=X.v;let sp=X.v;X.sl=false;
+  if(X.sp>0){X.sp-=s;sp=0}else{const lm=VL[Math.min(VL.length-1,Math.round(X.d/DS))],q=X.v/lm;sp+=(brk?-22:gas?10*(1-X.v/125):-1.5)*s; // km/h毎秒
+    if(q>1.25&&X.v>15){X.sp=4;X.ns++;sp=X.v*.3;const v=Math.round(X.v),l=Math.floor(lm/5)*5;addLog('スピン（'+km(X.d)+'）　'+v+'km/hで進入、曲がれるのは約'+l+'km/hまで','Spin ('+km(X.d)+')　'+v+' km/h in, the limit is about '+l)}else if(q>1.04){X.sl=true;sp-=15*s}}
+  X.v=Math.max(0,Math.min(110,sp));const m=(v0+X.v)/7.2*s;X.t+=s;X.d+=m;X.C+=m*(1+X.er);X.A+=m*(1+X.er);warn(s);
+  for(const q of X.H)if(q.g==null&&b<q.d&&X.d>=q.d)mark(q,X.t-s*(X.d-q.d)/m);
+  if(b<END&&X.d>=END)X.cross=X.t-s*(X.d-END)/m;
+  while(X.i<X.L.length&&X.C>=X.L[X.i].t){const k=X.L[X.i],o=OFF.includes(k.n),a0=X.a,n=k.n-1;X.pv={T0:X.T0,d0:X.d0,a:a0};X.T0+=(k.t-X.d0)/(a0/3.6);X.d0=k.t;X.la=X.i;X.i++;if(o){X.a=X.av[k.n];X.fl=performance.now()+2000}
+    say('<b>自動PC'+n+'</b>（'+km(k.t)+'）：'+(o?'AVEが<b>'+X.a+'km/h</b>に変わりました。':'AVEはそのまま。')+(st.te?'距離のずれを直すには、目印でPCを押します。':''),'<b>Auto PC'+n+'</b> ('+km(k.t)+'): '+(o?'average is now <b>'+X.a+' km/h</b>. ':'same average. ')+(st.te?'Press PC at the mark to correct the distance.':''));
+    addLog('自動PC'+n+(o?'　AVE '+a0+'→'+X.a:''),'Auto PC'+n+(o?'　AVE '+a0+'→'+X.a:''))}
+  if(X.d>END+300){X.ph='tc';X.hold=null;run=false;say('CPの長押しを忘れました（100点）。','You forgot to hold CP (100 points).');result(true)}}
+function tick(t){if(!run)return;let e=Math.max(0,(t-last)/1000);last=t;
+  if(X.ph=='cd'){X.cd=(X.s0-Date.now())/1000;if(X.cd<=0){const o=-X.cd;X.cd=0;begin(0);e=o}else e=0} // 時計は実時刻。画面が止まっていた間も時間は進む
+  while(e>1e-4&&run&&X.ph=='stage'){const s=Math.min(.05,e);step(s);e-=s}
+  draw();if(run)requestAnimationFrame(tick)}
+function setRun(v){run=v;if(v){last=performance.now();requestAnimationFrame(tick)}}
+function pcBtn(){if(X.ph!='stage'){if(X.ph=='idle')say('まず<b>CP</b>を押してください。','Press <b>CP</b> first.');return}
+  const C=X.C,t=X.t;let k=-1,re=false,best=101; // 前後100m以内で近い方（実機と同じ）
+  if(X.i<X.L.length){const g=Math.abs(C-X.L[X.i].t);if(g<best){best=g;k=X.i}}if(X.la>=0&&X.la==X.i-1){const g=Math.abs(C-X.L[X.la].t);if(g<best){best=g;k=X.la;re=true}}
+  if(k<0){say('前後100m以内に<b>PCがありません</b>。','<b>No PC</b> within 100 m.');return}
+  const q=X.L[k],n=q.n-1,pe=Math.round(X.d-q.t);
+  if(!st.te){X.C=X.d;const w=Math.abs(pe);say('<b>PC'+n+'</b>　押した場所は目印'+(w?'の'+w+'m'+(pe<0?'手前':'過ぎ'):'ぴったり')+'。「やさしい」では、目印ちょうどで押したことになります。','<b>PC'+n+'</b>　pressed '+(w?w+' m '+(pe<0?'before':'after'):'exactly at')+' the mark. On Easy it counts as exactly on the mark.');return}
+  const o=OFF.includes(q.n),B=re?X.pv:{T0:X.T0,d0:X.d0,a:X.a},T=B.T0+(q.t-B.d0)/(B.a/3.6),df=Math.round(q.t-C),sd=(df<0?'−':'+')+Math.abs(df)+'m';X.T0=T;X.d0=q.t;X.C=q.t;X.i=k+1;X.la=-1;X.hold={v:t-T,u:performance.now()+2500};X.a=o?X.av[q.n]:B.a;if(o)X.fl=performance.now()+2000;
+  say('<b>PC'+n+'の距離に合わせました</b>（'+sd+'）。'+(o?'AVEは <b>'+X.a+'km/h</b>。':'')+'ファイナルは <b>'+elq(t-T)+'</b>。0に寄せましょう。','<b>Distance set to PC'+n+'</b> ('+sd+'). '+(o?'Average <b>'+X.a+' km/h</b>. ':'')+'Final: <b>'+elq(t-T,1)+'</b>. Bring it to 0.');
+  addLog('PC'+n+'　'+sd+(o?'　AVE '+B.a+'→'+X.a:'')+'　'+elq(t-T),'PC'+n+'　'+sd+(o?'　AVE '+B.a+'→'+X.a:'')+'　'+elq(t-T,1))}
+let hd=null,hdT=0;
+function cpDown(){clearTimeout(hdT);hd=null;if(X.ph=='stage'){hd={v:fin(X.t,X.C)};hdT=setTimeout(finish,1600)}}
+function finish(){const h=hd;hd=null;if(!h||X.ph!='stage')return;X.sk=1;if(X.cross==null){say('まだフィニッシュ前です。<b>ラインを通る瞬間</b>にCPを押し始めます。','Not at the finish yet. Start holding CP <b>as you cross the line</b>.');return}X.ph='tc';X.sl=false;X.hold={v:h.v,u:Infinity};run=false;say('<b>フィニッシュ。</b>押し始めた瞬間の表示は <b>'+elq(h.v)+'</b> でした。','<b>Finish.</b> The display read <b>'+elq(h.v,1)+'</b> when you pressed CP.');draw();result(false)}
+function cpUp(){clearTimeout(hdT);if(hd){hd=null;say('フィニッシュは<b>1.6秒以上の長押し</b>です（押し始めた瞬間がラインになります）。','To finish, <b>hold CP for 1.6 s</b> (the moment you press counts).');return}
+  if(X.sk){X.sk=0;return}if(X.ph=='tc'){fresh(X.av);ready()}else if(X.ph=='idle')ready();else if(X.ph=='cd')begin(-X.cd);draw()}
+// ---- 成績 ----
+function result(late){const f={d:END,f:1};mark(f,X.cross);const l=[...X.H.filter(q=>q.g!=null),f],T=l.reduce((a,q)=>a+q.p,0)+(late?100:0),B=X.wk?(st.wb.w==X.wk?st.wb.b:(st.wb={w:X.wk,b:{}}).b):st.best,b=B[st.te],nw=b==null||T<b;if(nw)B[st.te]=T;save();RES={wk:X.wk,b:B[st.te],l,T,late,nw,te:st.te,ns:X.ns,t:X.cross,av:X.av,sent:false};resD();$('rz').showModal()}
+function resD(){const{l,T,late,nw,te,ns,wk,b}=RES;$('rzh').textContent=T<=15?J('完ぺき！ ほぼオンタイム','Perfect! Right on time'):T<=50?J('すばらしい走り','Excellent drive'):T<=150?J('完走！ あと少し','Finished! Almost there'):T<30000?J('完走','Finished'):J('平均速度オーバー','Average speed exceeded');$('rzt').innerHTML=T.toLocaleString()+'<small>'+J('点','pts')+'</small>';
+  $('rzb').innerHTML=l.map((q,i)=>'<tr><td>'+(q.f?J('フィニッシュ','Finish'):J('隠し計測 ','Secret ')+(wk?i+1:km(q.d)))+'</td><td>'+(q.o?J('10%超過','10% over'):el(q.g))+'</td><td>'+q.p.toLocaleString()+'</td></tr>').join('')+(late?'<tr><td>'+J('CPの押し忘れ','CP not held')+'</td><td></td><td>100</td></tr>':'');
+  $('rzm').innerHTML=(wk?J('今週・','This week, '):'')+J(LV[te][0]+'のベスト：','best on '+LV[te][1]+': ')+'<b class="n">'+pts_(b)+'</b>'+(nw?J('（更新！）',' (new!)'):'')+(ns?'<br>'+J('スピン '+ns+'回','Spins: '+ns):'');$('up').hidden=!RANK_URL||!wk;$('rz2').hidden=!!wk;$('nm').value=st.nick;$('upm').textContent='';$('ups').disabled=false}
+// ---- ランキング（RANK_URL があるときだけ） ----
+const call=async(u,o)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);try{const r=await(await fetch(u,{...o,signal:c.signal})).json();if(!r.ok)throw Error(r.error||'');return r}finally{clearTimeout(t)}};
+let rkE=0,rkW=0,rkN=0;function board(r){$('rkm').textContent=r.rank?J('あなたは '+r.rank+'位 / '+r.total+'人','You are #'+r.rank+' of '+r.total):r.top.length?J(r.total+'人が参加',r.total+' players'):J('まだ記録がありません。最初の1人になれます。','No scores yet. Be the first.');$('rkl').replaceChildren(...r.top.map((q,i)=>{const li=document.createElement('li');if(i+1==r.rank)li.className='me';for(const x of[i+1,q.name,pts_(+q.points||0)]){const s=document.createElement('span');s.textContent=x;li.append(s)}return li}))}
+function rkOpen(e,r,w=0){rkE=e;rkW=w;for(const b of $('rkw').children)b.setAttribute('aria-pressed',+b.dataset.w==w);const W=weekOf(Date.now())-w;$('rkh').textContent=J('ランキング ','Ranking ')+weekD(W);for(const b of $('rkt').children)b.setAttribute('aria-pressed',+b.dataset.e==e);if(!$('rk').open)$('rk').showModal();const n=++rkN;if(r)return board(r);$('rkl').replaceChildren();$('rkm').textContent=J('読み込み中…','Loading…');call(RANK_URL+'?week='+W+'&stage='+CO.id+'&level='+e+'&player='+st.cid).then(r=>{if(n==rkN)board(r)}).catch(()=>{if(n==rkN)$('rkm').textContent=J('読み込めませんでした。少し待ってからもう一度開いてください。','Could not load the ranking. Please try again later.')})}
+$('up').onsubmit=async e=>{e.preventDefault();const nm=$('nm').value.trim();if(!nm){$('upm').textContent=J('ニックネームを入れてください。','Enter a nickname.');$('nm').focus();return}st.nick=nm;save();$('ups').disabled=true;$('upm').textContent=J('送信中…','Sending…');const R=RES;
+  try{const r=await call(RANK_URL,{method:'POST',body:JSON.stringify({week:R.wk,stage:CO.id,level:R.te,name:nm,player:st.cid,parts:R.l.map(q=>q.p),late:R.late,time:Math.round(R.t*10)/10,ave:Object.values(R.av)})});$('upm').textContent=J('登録しました。','Score submitted.');rkOpen(R.te,r)}catch(x){$('ups').disabled=false;$('upm').textContent=J('送れませんでした。もう一度押してください。','Could not send. Please try again.')}};
+$('rkb').onclick=()=>rkOpen(st.te);$('rkt').onclick=e=>{const b=e.target.closest('button');if(b)rkOpen(+b.dataset.e,null,rkW)};$('rkw').onclick=e=>{const b=e.target.closest('button');if(b)rkOpen(rkE,null,+b.dataset.w)};$('rkc').onclick=()=>$('rk').close();
+// ---- 描画 ----
+function draw(){const D=Math.min(END,X.d),p=at(D),hh=head(D);if(ang===null)ang=hh;const df=Math.atan2(Math.sin(hh-ang),Math.cos(hh-ang));ang+=run?df*.14:df;const Q=st.rot?-ang:0,[g,w,h]=size($('map')),z=w<600?1.15:1.6,cy=st.rot?h*.7:h*.55,cx=w/2;
+  const scr=q=>{const x=(q[0]-p[0])*z,y=(q[1]-p[1])*z;return[cx+x*Math.cos(Q)-y*Math.sin(Q),cy+x*Math.sin(Q)+y*Math.cos(Q)]};
+  g.save();g.translate(cx,cy);g.rotate(Q);g.scale(z,z);g.translate(-p[0],-p[1]);g.lineCap=g.lineJoin='round';
+  g.fillStyle='#1c53ae';for(const[x,y,q]of TR)if(Math.abs(x-p[0])<w/z&&Math.abs(y-p[1])<h/z*1.5){g.beginPath();g.arc(x,y,q,0,7);g.fill()}
+  g.strokeStyle='#ffffff26';g.lineWidth=30;path(g,0,pts.length-1,1);g.stroke();g.strokeStyle='#fff';g.lineWidth=13;path(g,0,pts.length-1,1);g.stroke();
+  const ci=Math.floor(D/DS);if(ci>0){g.strokeStyle='#7fb0ff';path(g,0,Math.min(ci,pts.length-1),1);g.lineTo(p[0],p[1]);g.stroke()}
+  let lv=0;if(X.ph=='stage'&&st.te<2&&!(X.sp>0)){const v=X.v/3.6;let to=0;for(let i=ci+1;i<Math.min(pts.length-1,ci+60);i++){const q=Math.max(0,i*DS-D-v*.5),l=VL[i]/3.6;if(v<=l)continue;const n=v>Math.sqrt(l*l+10*q)?2:v>Math.sqrt(l*l+6*q)?1:0;if(n){lv=Math.max(lv,n);to=i}}if(lv){g.strokeStyle=lv==2?'#ff3b2a':'#ffc21a';path(g,ci+1,to+1,1);g.stroke()}}g.restore();
+  g.textBaseline='middle';for(const k of K){const q=scr(at(k.t));if(q[0]<-60||q[0]>w+60||q[1]<-30||q[1]>h+30)continue;const o=OFF.includes(k.n);g.beginPath();g.arc(q[0],q[1],11,0,7);g.fillStyle=o?'#ff6b2c':'#0c1626';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke();
+    const tx=k.n==1?'START':k.n==N?'FINISH':'PC'+(k.n-1)+(o?J(' AVE変更',' new AVE'):'');g.font='700 17px '+F;const tw=g.measureText(tx).width,x=q[0]>w-tw-50?q[0]-18-tw:q[0]+18;g.textAlign='left';g.lineWidth=5;g.strokeStyle='#083a8a';g.strokeText(tx,x,q[1]);g.fillStyle='#fff';g.fillText(tx,x,q[1])}
+  g.save();g.translate(cx,cy);g.rotate(hh+Q+(X.sp>0?(1-X.sp/4)*Math.PI*4:X.sl?Math.sin(performance.now()/60)*.16:0));g.fillStyle='#ff6b2c';g.strokeStyle='#1c0a00';g.lineWidth=2;g.beginPath();g.roundRect(-9,-17,18,34,5);g.fill();g.stroke();g.fillStyle='#1c0a00';g.beginPath();g.roundRect(-6,-8,12,7,2);g.roundRect(-6,8,12,4,1.5);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(0,0,4.5,0,7);g.fill();g.stroke();g.fillRect(-7,-17,4,3);g.fillRect(3,-17,4,3);g.restore();
+  const T=X.cross??X.t,I=on()?ideal(T):0;
+  if(on()&&hint()){const mk=(d,l,dash)=>{const q=scr(at(Math.max(0,Math.min(END,d))));g.beginPath();g.arc(q[0],q[1],dash?15:22,0,7);if(dash){g.lineWidth=3;g.setLineDash([5,4]);g.strokeStyle='#ffd9c7';g.stroke();g.setLineDash([])}else{g.lineWidth=9;g.strokeStyle='#06230f';g.stroke();g.lineWidth=5;g.strokeStyle='#6fe08c';g.stroke();if(Math.abs(d-D)<5)return}
+      g.font='700 14px '+F;const tw=g.measureText(l).width+12,x=dash?q[0]-20-tw:q[0]-tw/2,y=dash?q[1]:q[1]-39;g.fillStyle=dash?'#0a1c40':'#6fe08c';g.fillRect(x,y-11,tw,22);g.fillStyle=dash?'#ffd9c7':'#06230f';g.fillText(l,x+6,y+1)};mk(I,J('正解位置','Ideal'),false);if(Math.abs(X.C-X.d)>5)mk(X.C,J('ラリコンの認識','Computer'),true)}
+  const[o,ow,oh]=size($('ov')),s=Math.min((ow-20)/(BB[2]-BB[0]),(oh-20)/(BB[3]-BB[1]));o.translate((ow-s*(BB[2]+BB[0]))/2,(oh-s*(BB[3]+BB[1]))/2);o.scale(s,s);o.lineJoin='round';o.strokeStyle='#fff';o.lineWidth=2/s;path(o,0,pts.length-1,2);o.stroke();o.fillStyle='#ff6b2c';o.beginPath();o.arc(p[0],p[1],5.5/s,0,7);o.fill();o.strokeStyle='#fff';o.lineWidth=1.5/s;o.stroke();
+  const tx=(i,t)=>{if($(i).textContent!=t)$(i).textContent=t},gp=Math.round(I-D);tx('tot',km(D));
+  tx('clk',!on()?'':!hint()?J('隠し計測 4か所','4 secret controls'):Math.abs(gp)<5?J('正解位置にぴったり','Right on the ideal position'):J('正解は'+Math.abs(gp)+'m'+(gp>0?'前':'後ろ')+'・'+el(T-plan(D)),'Ideal '+Math.abs(gp)+' m '+(gp>0?'ahead':'behind')+', '+el(T-plan(D))));
+  const cn=CN.find(q=>q.b>D),ic=cn&&cn.a<=D,sd=cn?(cn.z>0?J('右','right'):J('左','left')):'',np=X.L.find(k=>k.t>D);
+  $('cv').className=lv?'w'+lv:'';tx('kn',lv==2?J('ブレーキ！ ','BRAKE! ')+sd:lv?J('アクセルを離す ','Lift off: ')+sd:cn?(ic?J('今のカーブ ','This corner: '):J('次のカーブ ','Next corner: '))+sd:J('この先カーブなし','No more corners'));tx('kd',cn?(ic?'':Math.ceil(cn.a-D)+' m　')+cn.v+'km/h':'–');
+  tx('pn',np?J('次のPC','Next PC')+(np.n-1)+J('（',' (')+km(np.t)+J('）',')')+(OFF.includes(np.n)?J(' AVE変更',' new AVE'):''):J('フィニッシュ ','Finish ')+km(END));tx('pd',Math.max(0,Math.ceil((np?np.t:END)-D))+' m');
+  const sk=X.sp>0||X.sl&&X.ph=='stage';tx('al',X.sp>0?J('スピン！','SPIN!'):sk?J('滑っている！','SLIDING!'):performance.now()<X.msgu?J('計測！ ','Control! ')+el(X.msg):'');$('al').className=sk?'':'ok';seg()}
+const put=(i,l,h,c)=>{const e=$('q'+i),k=l+'|'+h+'|'+(c||'');if(e._k==k)return;e._k=k;e.className=c||'';e.children[0].textContent=l;e.children[1].innerHTML=h};
+// 3段の並びは実機と同じ: 上=時計 中=ファイナル 下=トリップA
+function seg(){const T=performance.now(),fv=x=>{const v=Math.floor(Math.abs(x)*10+1e-6);return v<600?(v/10).toFixed(1):Math.floor(v/600)+'.'+p2(Math.floor(v/10)%60)},FN=J('ファイナル','Final');
+  let q1=[J('時計','Clock'),hms(new Date())],q2=[FN,'0.0',''];if(X.ph=='cd')q2=[J('スタートまで','Start in'),fv(X.cd),''];
+  if(on()){const h=X.hold&&T<X.hold.u,f=h?X.hold.v:fin(X.t,X.C),z=Math.abs(f)<.05;q2=[FN+(h&&X.ph=='stage'?J('（PC時）',' at PC'):''),(z?'':'<small>'+(f>0?J('遅れ','late'):J('先行','early'))+'</small>')+(f>0&&!z?'−':'')+fv(f),z?'':f>0?'lt':'er'];
+    if(X.ph=='stage'&&sel){const n=X.L[X.i];q1=[J('次のPC','Next PC')+(n?n.n-1:''),'n '+(n?km(n.t):'-----')];q2=[J('次のAVE','Next AVE'),'A '+(n&&OFF.includes(n.n)?X.av[n.n]:'--'),'']}else if(X.ph=='stage'&&T<X.fl)q1=['','AVE '+X.a+'.0','nw']}
+  put(1,...q1);put(2,...q2);put(3,J('トリップA','Trip A'),km(X.A));put(4,J('車速','Speed'),Math.round(X.v)+'<small>km/h</small>',X.sl||X.sp>0?'lt':'');put(5,'AVE',X.a+'<small>km/h</small>');
+  const rt=rat(),wt=X.ph!='stage'?J('平均速度の警告','Average speed warning'):rt?J('平均速度 ','Average speed ')+(rt>=1?'+':'−')+Math.abs((rt-1)*100).toFixed(1)+'%':J('平均速度（1kmから判定）','Average speed (from 1 km)');if($('wl').children[0].textContent!=wt)$('wl').children[0].textContent=wt;$('wl').classList.toggle('on',X.ph=='stage'&&(X.lv==1||X.lv==2&&Math.floor(T/200)%2==0));
+  const f='AVE '+[1,...OFF].map(n=>(n==1?J('スタート','Start'):'PC'+(n-1))+' <b class="n">'+X.av[n]+'</b>').join(' → ')+'　／　'+J('ベスト','Best')+' <b class="n">'+(bests()[st.te]!=null?pts_(bests()[st.te]):'–')+'</b>';if($('ans')._h!=f)$('ans').innerHTML=$('ans')._h=f}
+// ---- 画面と操作 ----
+function ui(){document.documentElement.lang=st.en?'en':'ja';for(const e of document.querySelectorAll('[data-t]'))e.innerHTML=L(TX[e.dataset.t]);$('hl').innerHTML=HOW.map(x=>'<li>'+L(x)+'</li>').join('');for(const i of['te','rkt'])for(const b of $(i).querySelectorAll('button'))b.textContent=L(LV[b.dataset.e]);for(const b of $('te').querySelectorAll('button'))b.setAttribute('aria-pressed',+b.dataset.e==st.te);$('ted').textContent=L(TD[st.te]);for(const b of $('gm').querySelectorAll('button'))b.setAttribute('aria-pressed',(b.dataset.g=='1')==st.wk);$('gmd').textContent=st.wk?J(weekD(weekOf(Date.now()))+'は全員同じAVEと計測場所。月曜0時（日本時間）に変わります',weekD(weekOf(Date.now()))+': same averages and controls for everyone. Changes Monday 00:00 Japan time'):J('AVEも計測場所も毎回変わります','New averages and controls every run');for(const b of $('lang').children)b.setAttribute('aria-pressed',(b.dataset.l=='en')==st.en);
+  $('sub').textContent=CO.nm+' '+L(CO.tt)+'　'+km(END)+' km';$('rot').setAttribute('aria-pressed',st.rot);$('rkb').hidden=!RANK_URL;for(const[i,j,e]of[['map','車を中心にしたコースの地図','Map of the road around the car'],['ov','コースの全体図','Overview of the stage'],['dev','ラリーコンピューター','Rally computer'],['te','難しさ','Level'],['gm','遊び方','Mode'],['rkw','期間','Period'],['rkt','難しさ','Level']])$(i).setAttribute('aria-label',J(e?j:j,e));$('say').innerHTML=L(SAY);logs();draw()}
+$('lang').onclick=e=>{const b=e.target.closest('button');if(b){st.en=b.dataset.l=='en';ui();save()}};
+$('bcp').onpointerdown=e=>{e.preventDefault();try{e.target.setPointerCapture(e.pointerId)}catch(x){}cpDown()};$('bcp').onpointerup=cpUp;$('bcp').onpointercancel=()=>{clearTimeout(hdT);hd=null};$('bcp').onclick=e=>{if(e.detail==0){cpDown();cpUp()}};
+$('bpc').onpointerdown=e=>{e.preventDefault();pcBtn();draw()};$('bpc').onclick=e=>{if(e.detail==0){pcBtn();draw()}};
+$('bs').onpointerdown=()=>{sel=true;draw()};for(const v of['pointerup','pointercancel','pointerleave'])$('bs').addEventListener(v,()=>{sel=false;draw()});for(const i of['bcp','bpc','bs'])$(i).oncontextmenu=e=>e.preventDefault();
+$('tn').onclick=()=>{fresh();ui()};$('rz1').onclick=()=>{$('rz').close();fresh(X.av);ui()};$('rz2').onclick=()=>{$('rz').close();fresh();draw()};$('rot').onclick=()=>{st.rot=!st.rot;ang=null;ui();save()};
+$('gm').onclick=e=>{const b=e.target.closest('button');if(!b||(b.dataset.g=='1')==st.wk)return;st.wk=b.dataset.g=='1';fresh();ui();save()};
+$('te').onclick=e=>{const b=e.target.closest('button');if(!b||+b.dataset.e==st.te)return;st.te=+b.dataset.e;fresh();ui();save()};
+const pd=(id,f)=>{const b=$(id),o=v=>{f(v);b.classList.toggle('on',v)};b.onpointerdown=e=>{e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(x){}o(true)};for(const v of['pointerup','pointercancel','lostpointercapture'])b.addEventListener(v,()=>o(false));b.oncontextmenu=e=>e.preventDefault();b.onkeydown=e=>{if(e.key==' '||e.key=='Enter'){e.preventDefault();o(true)}};b.onkeyup=()=>o(false);b.onblur=()=>o(false);return o},setG=pd('pa',v=>gas=v),setB=pd('pb',v=>brk=v),off=()=>{setG(false);setB(false)};addEventListener('blur',off);document.addEventListener('visibilitychange',off);
+const busy=e=>$('rz').open||$('rk').open||/^(A|INPUT|SUMMARY)$/.test(e.target.tagName);
+for(const[t,v]of[['keydown',true],['keyup',false]])addEventListener(t,e=>{if(!/^Arrow(Up|Down)$/.test(e.key)||v&&busy(e))return;e.preventDefault();(e.key=='ArrowUp'?setG:setB)(v)});
+addEventListener('keydown',e=>{if(e.repeat||busy(e))return;if(e.code=='Space'&&e.target.tagName!='BUTTON'){e.preventDefault();pcBtn();draw()}else if(e.key.toLowerCase()=='c'&&!e.ctrlKey&&!e.metaKey)cpDown()});
+addEventListener('keyup',e=>{if(!busy(e)&&e.key.toLowerCase()=='c'&&!e.ctrlKey&&!e.metaKey)cpUp();else if(e.key.toLowerCase()=='c')X.sk=0});
+setInterval(()=>{if(!run&&!document.hidden)seg()},200);addEventListener('pagehide',save);const ro=new ResizeObserver(()=>X&&draw());ro.observe($('stage'));
+window.claude?.hot?.snapshot(()=>st);const boot=d=>{merge(d);fresh();ui()};boot();window.claude?.hot?.ready?window.claude.hot.ready(boot):0;document.fonts?.ready.then(()=>draw());
+}
+</script></body></html>
