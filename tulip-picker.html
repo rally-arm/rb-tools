@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ARM コマ図ピッカー（試作）</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css">
 <style>
 :root{--blue:#0b4ea2;--ink:#17202b;--sub:#55616f;--line:#d5dbe2;--bg:#f3f5f8}
 *{box-sizing:border-box}
@@ -26,6 +27,15 @@ button:disabled{opacity:.4;cursor:default}
 #view .port,#view .hit{cursor:pointer}
 #view .hit:hover{stroke:#c0392b;stroke-opacity:.3}
 .row{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+body.edit{grid-template-columns:minmax(0,1fr) min(620px,55vw)}
+body.edit #view{touch-action:none;user-select:none;-webkit-user-select:none;border-color:var(--blue);max-width:calc(100vh - 300px)}
+#view .grab{cursor:grab}
+#view .h{cursor:move}
+[hidden]{display:none!important}
+fieldset{border:1px solid var(--line);border-radius:4px;margin:10px 0;padding:4px 10px}
+legend{font-weight:600}
+:disabled{cursor:default}
+fieldset:disabled{opacity:.5}
 label.s{display:grid;grid-template-columns:104px 1fr 56px;gap:8px;align-items:center;margin:4px 0}
 label.s output{text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{width:100%}
@@ -34,7 +44,7 @@ label.c{display:block;margin:3px 0}
 .info,.note{color:var(--sub);font-size:13px}
 .info{margin:8px 0;font-variant-numeric:tabular-nums}
 a{color:var(--blue)}
-@media(max-width:800px){body{display:block}#map{height:50vh}aside{height:auto;border-left:0}}
+@media(max-width:800px){body,body.edit{display:block}body.edit #view{max-width:none}#map{height:50vh}aside{height:auto;border-left:0}}
 </style>
 </head>
 <body>
@@ -43,23 +53,29 @@ a{color:var(--blue)}
 <h1>ARM コマ図ピッカー（試作）</h1>
 <form id="go"><input type="text" id="q" aria-label="座標またはGoogle MapのURL" placeholder="座標 か Google MapのURL"><button>移動</button></form>
 <div id="msg" role="status">地図を拡大して、交差点をクリックしてください。</div>
+<div class="row"><button id="eOn" disabled>線を編集</button><button id="eDrop" hidden>編集を破棄</button></div>
+<div class="row" id="eBar" hidden>
+<button id="eUndo">元に戻す</button><button id="eDel">点を削除</button><button id="eKind">角 / カーブ切替</button><button id="eLine">線を削除</button>
+</div>
 <div id="view"></div>
 <div class="info" id="info"></div>
-<div class="row">
+<div class="row" id="selBar">
 <button id="swap" disabled>進入と脱出を入れ替え</button>
 <button id="reset" disabled>選び直す</button>
 <button id="unhide" disabled>消した道を戻す</button>
 </div>
+<label class="s">線の太さ<select id="wid"><option value="0">細</option><option value="1" selected>中</option><option value="2">太</option></select></label>
+<label class="s">丸と矢印<select id="mrk"><option value="0">小</option><option value="1" selected>中</option><option value="2">大</option></select></label>
+<fieldset id="shape"><legend>形状の拾い方</legend>
 <label class="s">切り取る半径<input type="range" id="rad" min="20" max="150" step="5" value="50"><output id="radO"></output></label>
 <label class="s">形の簡略化<input type="range" id="tol" min="0" max="15" step="1" value="3"><output id="tolO"></output></label>
 <label class="s">なめらかさ<select id="smo"><option value="0">なし</option><option value="1">弱</option><option value="2" selected>中</option><option value="3">強</option></select></label>
-<label class="s">線の太さ<select id="wid"><option value="0">細</option><option value="1" selected>中</option><option value="2">太</option></select></label>
-<label class="s">丸と矢印<select id="mrk"><option value="0">小</option><option value="1" selected>中</option><option value="2">大</option></select></label>
 <label class="c"><input type="checkbox" id="fTrack" checked> 農道・林道</label>
 <label class="c"><input type="checkbox" id="fServ" checked> 敷地内・通路などの細道</label>
 <label class="c"><input type="checkbox" id="fPath"> 歩道・自転車道・山道</label>
 <label class="c"><input type="checkbox" id="fDash" checked> 未舗装を破線にする</label>
 <label class="c"><input type="checkbox" id="fAll"> つながっていない道も描く（立体交差など）</label>
+</fieldset>
 <div class="row">
 <button class="p" id="svg" disabled>SVG保存</button>
 <button class="p" id="png" disabled>PNG保存</button>
@@ -68,6 +84,8 @@ a{color:var(--blue)}
 <p class="note">道路データ：© OpenStreetMap contributors（ODbL）。コマ図を配布・公開するときは、この表記を冊子のどこかに入れてください。</p>
 </aside>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -81,14 +99,19 @@ const UNPAVED=/^(unpaved|gravel|fine_gravel|compacted|dirt|earth|ground|grass|sa
 /* ---------- 地図 ---------- */
 const map=L.map("map").setView([36.0835,140.0764],15);
 const gsi=(id,ext,z)=>L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.${ext}`,{maxNativeZoom:z,maxZoom:20,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>'});
-const base={"地理院 淡色（日本）":gsi("pale","png",18),"地理院 標準（日本）":gsi("std","png",18),"地理院 航空写真（日本）":gsi("seamlessphoto","jpg",18),
-"OpenStreetMap（世界）":L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxNativeZoom:19,maxZoom:20,attribution:"© OpenStreetMap contributors"})};
+const base={"地理院 淡色（日本）":gsi("pale","png",18),"地理院 標準（日本）":gsi("std","png",18),"地理院 航空写真（日本）":gsi("seamlessphoto","jpg",18)};
+/* 世界地図は OpenFreeMap（OSMのデータ）。ファイルを直接開いても使える */
+if(L.maplibreGL){
+  const w=base["OpenStreetMap（世界）"]=L.maplibreGL({style:"https://tiles.openfreemap.org/styles/liberty"});
+  w.getAttribution=()=>'<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap contributors';
+}
 base["地理院 淡色（日本）"].addTo(map);
 L.control.layers(base,null,{collapsed:false}).addTo(map);
 const layer=L.layerGroup().addTo(map);
 
 /* ---------- 状態 ---------- */
 let raw=null, click=null, G=null, sel={in:null,out:null}, hidden=new Set(), seq=0;
+let edit=null, undo=[], drag=null, pickV=-1, pickL=-1, warned=false;
 function msg(t,err){$("msg").textContent=t;$("msg").className=err?"err":"";}
 
 /* 緯度経度 <-> クリック点を原点とするメートル座標 */
@@ -113,7 +136,7 @@ async function load(lat,lng){
 }
 async function pick(lat,lng){
   const my=++seq;
-  raw=null;G=null;click={lat,lng};sel={in:null,out:null};hidden.clear();draw();
+  raw=null;G=null;edit=null;warned=false;click={lat,lng};sel={in:null,out:null};hidden.clear();draw();
   msg("道路データを取得しています…");
   try{
     const els=await load(lat,lng);
@@ -123,7 +146,7 @@ async function pick(lat,lng){
     if(my===seq) msg("道路データを取得できませんでした（"+e.message+"）。サーバーが混んでいることがあります。少し待って、もう一度クリックしてください。",true);
   }
 }
-map.on("click",e=>pick(e.latlng.lat,e.latlng.lng));
+map.on("click",e=>guard()&&pick(e.latlng.lat,e.latlng.lng));
 
 /* ---------- 道路網の組み立て ---------- */
 function build(){
@@ -382,14 +405,15 @@ function figure(){
   let side="",hits="";
   G.chains.forEach((ch,n)=>{if(visible(ch)&&!on.has(ch)) hits+=`<path class="hit" data-c="${n}" d="${d(simplify(ch.pts,tol).map(T))}"/>`;});
   const lines=strokes(r,tol,+$("smo").value);
-  for(const s of lines){
+  const shape=edit?edit.lines.map(l=>({...l,pts:curve(l).map(q=>q.p)})):lines.map(s=>({main:s.main,wide:s.ch.main,up:s.ch.up,pts:s.pts.map(T)}));
+  for(const s of shape){
     if(s.main) continue;
-    const w=s.ch.main?wM:wS;
-    side+=`<path d="${d(s.pts.map(T))}" stroke-width="${w}"${s.ch.up&&$("fDash").checked?` stroke-dasharray="${w*2.2} ${w*1.7}" stroke-linecap="butt"`:""}/>`;
+    const w=s.wide?wM:wS;
+    side+=`<path d="${d(s.pts)}" stroke-width="${w}"${s.up&&$("fDash").checked?` stroke-dasharray="${w*2.2} ${w*1.7}" stroke-linecap="butt"`:""}/>`;
   }
   let main="",cap=null;
   if(r){
-    const pts=lines[0].pts.map(T);
+    const pts=shape[0].pts;
     const tip=pts[pts.length-1],body=trimEnd(pts,20*mk),e=body[body.length-1],l=Math.hypot(tip[0]-e[0],tip[1]-e[1])||1,nx=-(tip[1]-e[1])/l*11*mk,ny=(tip[0]-e[0])/l*11*mk;
     main=(body.length>1?`<path d="${d(body)}" stroke-width="${wR}"/>`:"")
       +`<path d="M${tip[0].toFixed(1)} ${tip[1].toFixed(1)}L${(e[0]+nx).toFixed(1)} ${(e[1]+ny).toFixed(1)}L${(e[0]-nx).toFixed(1)} ${(e[1]-ny).toFixed(1)}Z" fill="#000" stroke="none"/>`
@@ -398,7 +422,141 @@ function figure(){
     cap=(Math.atan2(t[0]-z[0],t[1]-z[1])*180/Math.PI+360)%360;
   }
   const art=`<g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">${side}${main}</g>`;
-  return{art,hits,T,r,free,cap,on};
+  return{art,hits,T,r,free,cap,on,lines};
+}
+/* ---------- 線の編集 ----------
+   edit.v: 点 {x,y,s}（s=true は角）  edit.lines[].v: 点の番号。分岐点は複数の線で同じ番号を共有する */
+function curve(l){
+  const V=l.v.map(i=>edit.v[i]),out=[{p:[V[0].x,V[0].y],k:0}];
+  const D=(a,b)=>Math.sqrt(Math.hypot(a.x-b.x,a.y-b.y))||1e-3;
+  const tan=(i)=>{ /* centripetal Catmull-Rom の接線（1単位あたり）。角と端では null */
+    if(i===0||i===V.length-1||V[i].s) return null;
+    const a=V[i-1],b=V[i],c=V[i+1],t1=D(a,b),t2=D(b,c);
+    const f=k=>(b[k]-a[k])/t1-(c[k]-a[k])/(t1+t2)+(c[k]-b[k])/t2;
+    return[f("x"),f("y")];
+  };
+  for(let i=0;i<V.length-1;i++){
+    const a=V[i],b=V[i+1],t=D(a,b),m0=tan(i),m1=tan(i+1);
+    if(!m0&&!m1){out.push({p:[b.x,b.y],k:i});continue;}
+    const c=[b.x-a.x,b.y-a.y];
+    const T1=m1&&[m1[0]*t,m1[1]*t],T0=m0&&[m0[0]*t,m0[1]*t];
+    const p=T0||[0,1].map(k=>(3*c[k]-T1[k])/2),q=T1||[0,1].map(k=>(3*c[k]-T0[k])/2);
+    for(let n=1;n<=12;n++){
+      const u=n/12,h1=u*u*(3-2*u),h2=u*(1-u)*(1-u),h3=u*u*(u-1);
+      out.push({p:[a.x+c[0]*h1+p[0]*h2+q[0]*h3,a.y+c[1]*h1+p[1]*h2+q[1]*h3],k:i});
+    }
+  }
+  return out;
+}
+function nearest(pts,v){
+  let b={d:Infinity};
+  for(let i=1;i<pts.length;i++){
+    const p=pts[i-1],q=pts[i],dx=q[0]-p[0],dy=q[1]-p[1],t=Math.max(0,Math.min(1,((v[0]-p[0])*dx+(v[1]-p[1])*dy)/(dx*dx+dy*dy||1e-9))),x=p[0]+t*dx,y=p[1]+t*dy,d=Math.hypot(x-v[0],y-v[1]);
+    if(d<b.d) b={d,i,t,p:[x,y]};
+  }
+  return b;
+}
+/* いま見えている図を、つまめる点の列に置き換える */
+function freeze(){
+  const F=figure(),v=[],at=new Map(),pos=new Map(),raw0=$("smo").value==="0";
+  for(const c of G.chains){pos.set(c.s,F.T(c.pts[0]));pos.set(c.e,F.T(c.pts[c.pts.length-1]));}
+  const add=(p,s)=>v.push({x:p[0],y:p[1],s:!!s})-1;
+  const lines=F.lines.map(s=>{
+    let q=s.pts.map(F.T);
+    q=q.filter((p,i)=>!i||i===q.length-1||Math.hypot(p[0]-q[i-1][0],p[1]-q[i-1][1])>.3);
+    if(q.length>2&&Math.hypot(q[q.length-1][0]-q[q.length-2][0],q[q.length-1][1]-q[q.length-2][1])<=.3) q.splice(q.length-2,1);
+    let it=q.map((p,i)=>{
+      let sh=false;
+      if(i&&i<q.length-1){const a=Math.atan2(p[1]-q[i-1][1],p[0]-q[i-1][0]),b=Math.atan2(q[i+1][1]-p[1],q[i+1][0]-p[0]);sh=raw0||angDiff(a*180/Math.PI,b*180/Math.PI)>30;}
+      return{p,k:i,sh,n:null};
+    });
+    it[0].n=s.a;it[it.length-1].n=s.b;
+    for(const n of s.nodes){
+      const c=nearest(q,pos.get(n)),near=it.find(o=>o.n===null&&Math.hypot(o.p[0]-c.p[0],o.p[1]-c.p[1])<.6);
+      if(near) near.n=n; else it.push({p:c.p,k:c.i-1+c.t,sh:false,n});
+    }
+    it.sort((a,b)=>a.k-b.k);
+    /* 角と分岐は残し、その間を間引く */
+    const keep=[it[0]];
+    for(let i=0;i<it.length-1;){
+      let j=i+1;while(j<it.length-1&&!it[j].sh&&it[j].n===null) j++;
+      const seg=it.slice(i,j+1),m=new Map(seg.map(o=>[o.p,o]));
+      for(const p of simplify(seg.map(o=>o.p),.7).slice(1)) keep.push(m.get(p));
+      i=j;
+    }
+    return{main:s.main,wide:s.ch.main,up:s.ch.up,v:keep.map(o=>{
+      if(o.n===null) return add(o.p,o.sh);
+      if(!at.has(o.n)) at.set(o.n,add(o.p,false));
+      const id=at.get(o.n);if(o.sh) v[id].s=true;return id;
+    })};
+  });
+  edit={v,lines,on:true,dirty:false};undo=[];pickV=pickL=-1;
+}
+const uses=i=>edit.lines.reduce((n,l)=>n+l.v.filter(k=>k===i).length,0);
+const isTip=i=>edit.lines.some(l=>l.v[0]===i||l.v[l.v.length-1]===i);
+const canDel=i=>i>=0&&uses(i)===1&&!isTip(i);
+const snap=()=>JSON.stringify({v:edit.v,lines:edit.lines});
+function commit(before){undo.push(before);if(undo.length>100)undo.shift();edit.dirty=true;warned=false;}
+function back(){if(!undo.length)return;Object.assign(edit,JSON.parse(undo.pop()));pickV=pickL=-1;draw();}
+function delPoint(){if(!canDel(pickV))return;commit(snap());for(const l of edit.lines)l.v=l.v.filter(k=>k!==pickV);pickV=-1;draw();}
+function handles(){
+  let o=`<g fill="none" stroke="#0b4ea2" stroke-linejoin="round" stroke-linecap="round" stroke-opacity="0" stroke-width="16" pointer-events="stroke">`;
+  edit.lines.forEach((l,n)=>{o+=`<path class="grab" data-l="${n}" d="M${curve(l).map(q=>q.p[0].toFixed(1)+" "+q.p[1].toFixed(1)).join("L")}"${n===pickL?' stroke-opacity=".22"':""}/>`;});
+  o+="</g>";
+  const ids=new Set(edit.lines.flatMap(l=>l.v));
+  for(const i of ids){
+    const p=edit.v[i],on=i===pickV,sq=isTip(i)||uses(i)>1,f=on?"#f2a900":sq?"#c0392b":"#fff",a=`fill="${f}" stroke="${sq?"#fff":"#0b4ea2"}" stroke-width="1.3"`;
+    o+=`<g class="h" data-v="${i}"><circle cx="${p.x}" cy="${p.y}" r="7" fill="#fff" fill-opacity="0"/>`+(sq||p.s?`<rect x="${p.x-3.2}" y="${p.y-3.2}" width="6.4" height="6.4" ${a}/>`:`<circle cx="${p.x}" cy="${p.y}" r="3.4" ${a}/>`)+"</g>";
+  }
+  return o;
+}
+const clamp=x=>Math.max(4,Math.min(296,x));
+function pt(e){const m=$("view").querySelector("svg").getScreenCTM().inverse();return[e.clientX*m.a+m.e,e.clientY*m.d+m.f];}
+$("view").addEventListener("pointerdown",e=>{
+  if(!edit||!edit.on||e.button) return;
+  const h=e.target.closest("[data-v]"),l=e.target.closest("[data-l]"),p=pt(e);
+  if(!h&&!l){pickV=pickL=-1;draw();return;}
+  e.preventDefault();$("view").setPointerCapture(e.pointerId);
+  const before=snap();
+  if(h){pickV=+h.dataset.v;pickL=edit.lines.findIndex(q=>q.v.includes(pickV));drag={v:pickV,p,o:{...edit.v[pickV]},before,moved:false};}
+  else{pickL=+l.dataset.l;pickV=-1;drag={v:-1,l:pickL,p,before,moved:false};}
+  draw();
+});
+$("view").addEventListener("pointermove",e=>{
+  if(!drag) return;
+  const p=pt(e);
+  if(!drag.moved){
+    if(Math.hypot(p[0]-drag.p[0],p[1]-drag.p[1])<2) return;
+    drag.moved=true;
+    if(drag.v<0){ /* 線をつまんだ：その位置に点を足して、そのまま動かす */
+      const l=edit.lines[drag.l],c=curve(l),b=nearest(c.map(q=>q.p),drag.p);
+      drag.v=edit.v.push({x:b.p[0],y:b.p[1],s:false})-1;l.v.splice(c[b.i].k+1,0,drag.v);
+      drag.o={...edit.v[drag.v]};pickV=drag.v;
+    }
+    commit(drag.before);
+  }
+  const q=edit.v[drag.v];q.x=clamp(drag.o.x+p[0]-drag.p[0]);q.y=clamp(drag.o.y+p[1]-drag.p[1]);draw();
+});
+const drop=()=>{if(drag){drag=null;draw();}};
+$("view").addEventListener("pointerup",drop);$("view").addEventListener("pointercancel",drop);
+$("view").addEventListener("dblclick",()=>{if(edit&&edit.on)delPoint();});
+document.addEventListener("keydown",e=>{
+  if(!edit||!edit.on||drag||/^(INPUT|SELECT)$/.test(e.target.tagName)) return;
+  const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();back();}
+  else if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();delPoint();}
+  else if(mv&&pickV>=0){e.preventDefault();commit(snap());const q=edit.v[pickV];q.x=clamp(q.x+mv[0]);q.y=clamp(q.y+mv[1]);draw();}
+});
+$("eOn").onclick=()=>{if(!edit)freeze();else edit.on=!edit.on;pickV=pickL=-1;draw();map.invalidateSize();};
+$("eDrop").onclick=()=>{if(edit.dirty&&!confirm("編集した内容を捨てて、拾ったときの形に戻しますか？"))return;edit=null;draw();map.invalidateSize();};
+$("eUndo").onclick=back;$("eDel").onclick=delPoint;
+$("eKind").onclick=()=>{commit(snap());edit.v[pickV].s=!edit.v[pickV].s;draw();};
+$("eLine").onclick=()=>{commit(snap());edit.lines.splice(pickL,1);pickV=pickL=-1;draw();};
+/* 編集を失う操作の前に止める */
+function guard(){
+  if(edit&&edit.on){msg("編集中です。別の交差点に移るときは、先に「編集を終える」を押してください。",true);return false;}
+  if(edit&&edit.dirty&&!warned){warned=true;msg("この図の編集はまだ保存していません。もう一度同じ操作をすると、編集を捨てて次の交差点に移ります。",true);return false;}
+  return true;
 }
 const wrap=(inner,extra="")=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"${extra}>${inner}</svg>`;
 function draw(){
@@ -406,10 +564,15 @@ function draw(){
   layer.clearLayers();$("view").innerHTML="";$("info").textContent="";
   $("reset").disabled=!G||sel.in===null;$("unhide").disabled=!hidden.size;
   $("swap").disabled=$("svg").disabled=$("png").disabled=$("gj").disabled=true;
+  document.body.classList.toggle("edit",!!(edit&&edit.on));
+  $("shape").disabled=!!edit;$("eBar").hidden=!(edit&&edit.on);$("eDrop").hidden=!edit;$("selBar").hidden=!!edit;$("eOn").disabled=true;
+  $("eOn").textContent=edit&&edit.on?"編集を終える":"線を編集";
+  if(edit){$("reset").disabled=$("unhide").disabled=true;$("eUndo").disabled=!undo.length;$("eDel").disabled=!canDel(pickV);$("eKind").disabled=pickV<0||(isTip(pickV)&&uses(pickV)===1);$("eLine").disabled=pickL<0||edit.lines[pickL].main;}
   if(!G) return;
   const F=figure(),i=portAt(sel.in),o=portAt(sel.out);
   let ui=`<g fill="none" stroke="#c0392b" stroke-opacity="0" stroke-width="16" pointer-events="stroke">${F.hits}</g>`;
-  for(const p of G.ports){
+  if(edit) ui=edit.on?handles():"";
+  else for(const p of G.ports){
     const [x,y]=F.T(p.p),a=Math.atan2(y-150,x-150),cx=150+136*Math.cos(a),cy=150+136*Math.sin(a);
     const f=p===i?"#0b7a3b":p===o?"#c0392b":"#0b4ea2";
     ui+=`<g class="port" data-p="${p.no}" tabindex="0" role="button" aria-label="道${p.no}"><circle cx="${cx}" cy="${cy}" r="12" fill="${f}"/><text x="${cx}" y="${cy+4.5}" text-anchor="middle" font-size="13" font-family="sans-serif" fill="#fff">${p===i?"入":p===o?"出":p.no}</text></g>`;
@@ -424,7 +587,11 @@ function draw(){
   g.href=`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c[0].toFixed(6)},${c[1].toFixed(6)}`;g.target="_blank";g.rel="noopener";g.textContent="Googleストリートビューで確認";
   $("info").append(`${c[0].toFixed(6)}, ${c[1].toFixed(6)}`+(F.cap===null?"":`　脱出方位 ${Math.round(F.cap)%360}°（真北）`),document.createElement("br"),g);
   $("gj").disabled=false;
-  if(F.r){
+  if(edit){
+    $("eOn").disabled=$("svg").disabled=$("png").disabled=false;
+    if(!drag) msg(edit.on?"点をドラッグで移動。線の途中をドラッグすると、そこから曲がります。赤い四角は端と分岐です。":"編集を反映しました。このまま保存できます。");
+  }else if(F.r){
+    $("eOn").disabled=false;
     $("swap").disabled=$("svg").disabled=$("png").disabled=false;
     msg(F.free?"できました。ただし一方通行を逆走する経路です。進入と脱出を確認してください。":"できました。不要な道は、図の中でクリックすると消えます。",F.free);
   }else if(i&&o) msg("この2つの道はつながっていません。消した道を戻すか、選び直してください。",true);
@@ -432,6 +599,7 @@ function draw(){
   else msg((G.junction?"":"近くに分岐がないので、道の途中を中心にしました。")+(i?"次に、脱出する道の番号をクリックしてください。":"進入してくる道の番号をクリックしてください。"));
 }
 function choose(p){
+  if(edit) return;
   if(sel.in===p.az) sel={in:null,out:null};
   else if(sel.in===null) sel.in=p.az;
   else sel.out=sel.out===p.az?null:p.az;
@@ -461,12 +629,13 @@ $("go").onsubmit=e=>{
   const s=$("q").value.trim();
   const m=s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||s.match(/(-?\d+(?:\.\d+)?)\s*(?:,|%2C|\s)\s*(-?\d+(?:\.\d+)?)/i);
   if(!m||Math.abs(m[1])>85||Math.abs(m[2])>180){msg("座標を読み取れません。Google Mapで交差点を右クリックし、一番上の数字をコピーして貼り付けてください（短縮URLは使えません）。",true);return;}
+  if(!guard()) return;
   map.setView([+m[1],+m[2]],18);pick(+m[1],+m[2]);
 };
 
 /* ---------- 保存 ---------- */
 const fname=ext=>{const c=toLL(...G.C);return`tulip_${c[0].toFixed(5)}_${c[1].toFixed(5)}.${ext}`;};
-function save(blob,n){const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);}
+function save(blob,n){if(edit&&!n.endsWith("geojson"))edit.dirty=false;const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);}
 const outSVG=()=>wrap("<desc>Road data (c) OpenStreetMap contributors, ODbL</desc>"+figure().art,' width="300" height="300"');
 $("svg").onclick=()=>save(new Blob([outSVG()],{type:"image/svg+xml"}),fname("svg"));
 $("png").onclick=()=>{
